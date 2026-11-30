@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Benchmark XFeat feature extraction and descriptor matching on the HPatches dev split."""
+"""Benchmark XFeat feature extraction and matching on an HPatches split."""
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import platform
@@ -34,9 +35,32 @@ WARMUP_MATCH_RUNS = 2
 MATCH_REPETITIONS = 10
 MATCHING_METHODS = ("nn", "mnn")
 
+EXPECTED_SPLIT_COUNTS = {
+    "dev": {
+        "sequences": 10,
+        "images": 60,
+        "pairs": 50,
+        "illumination_sequences": 5,
+        "viewpoint_sequences": 5,
+        "illumination_pairs": 25,
+        "viewpoint_pairs": 25,
+    },
+    "test": {
+        "sequences": 40,
+        "images": 240,
+        "pairs": 200,
+        "illumination_sequences": 20,
+        "viewpoint_sequences": 20,
+        "illumination_pairs": 100,
+        "viewpoint_pairs": 100,
+    },
+}
 
-def load_dev_manifest() -> list[dict]:
-    """Load and validate development image-pair records."""
+
+def load_manifest(split: str) -> list[dict]:
+    """Load and validate image-pair records for the requested split."""
+    if split not in EXPECTED_SPLIT_COUNTS:
+        raise ValueError(f"Unsupported split {split!r}; use 'dev' or 'test'.")
     if not MANIFEST_PATH.is_file():
         raise FileNotFoundError(f"Dataset manifest not found: {MANIFEST_PATH}")
 
@@ -53,33 +77,120 @@ def load_dev_manifest() -> list[dict]:
         missing = required - set(reader.fieldnames or [])
         if missing:
             raise ValueError(f"Manifest is missing columns: {sorted(missing)}")
-        records = [row for row in reader if row["split"] == "dev"]
+        records = [row for row in reader if row["split"] == split]
 
-    if len(records) != 50:
-        raise ValueError(f"Expected 50 development pairs, found {len(records)}")
+    expected = EXPECTED_SPLIT_COUNTS[split]
+    if len(records) != expected["pairs"]:
+        raise ValueError(
+            f"Expected {expected['pairs']} {split} pairs, found {len(records)}"
+        )
 
     for record in records:
         if record["category"] not in ("illumination", "viewpoint"):
             raise ValueError(f"Unexpected category: {record['category']}")
+        sequence_dir = (
+            DATASET_DIR / split / record["sequence"]
+        ).resolve()
         for field in ("reference_image", "target_image", "homography"):
-            resolved = DATASET_DIR / record[field]
+            resolved = (DATASET_DIR / record[field]).resolve()
+            try:
+                resolved.relative_to(sequence_dir)
+            except ValueError as error:
+                raise ValueError(
+                    f"Manifest {field} for {split}/{record['sequence']} "
+                    f"resolves outside its sequence directory: {resolved}"
+                ) from error
             if not resolved.is_file():
                 raise FileNotFoundError(
                     f"Manifest file missing for {field}: {resolved}"
                 )
             record[field] = resolved
 
-    if len(records) != len({
+    pair_ids = {
         (row["sequence"], row["reference_image"], row["target_image"])
         for row in records
-    }):
-        raise ValueError("Manifest contains duplicate development pair records")
+    }
+    if len(records) != len(pair_ids):
+        raise ValueError(f"Manifest contains duplicate {split} pair records")
+
+    sequences_by_category: dict[str, str] = {}
+    records_by_sequence: dict[str, list[dict]] = {}
+    category_pair_counts = {"illumination": 0, "viewpoint": 0}
+    for record in records:
+        category = record["category"]
+        sequence = record["sequence"]
+        category_pair_counts[category] += 1
+        previous_category = sequences_by_category.setdefault(
+            sequence,
+            category,
+        )
+        if previous_category != category:
+            raise ValueError(
+                f"Sequence {sequence!r} has inconsistent categories"
+            )
+        records_by_sequence.setdefault(sequence, []).append(record)
+
+    if len(sequences_by_category) != expected["sequences"]:
+        raise ValueError(
+            f"Expected {expected['sequences']} {split} sequences, found "
+            f"{len(sequences_by_category)}"
+        )
+    for category in ("illumination", "viewpoint"):
+        expected_sequences = expected[f"{category}_sequences"]
+        actual_sequences = sum(
+            sequence_category == category
+            for sequence_category in sequences_by_category.values()
+        )
+        if actual_sequences != expected_sequences:
+            raise ValueError(
+                f"Expected {expected_sequences} {split} {category} sequences, "
+                f"found {actual_sequences}"
+            )
+        expected_pairs = expected[f"{category}_pairs"]
+        if category_pair_counts[category] != expected_pairs:
+            raise ValueError(
+                f"Expected {expected_pairs} {split} {category} pairs, "
+                f"found {category_pair_counts[category]}"
+            )
+
+    for sequence, sequence_records in records_by_sequence.items():
+        target_names = {
+            record["target_image"].name for record in sequence_records
+        }
+        reference_paths = {
+            record["reference_image"] for record in sequence_records
+        }
+        homography_names = {
+            record["homography"].name for record in sequence_records
+        }
+        if (
+            len(sequence_records) != 5
+            or target_names != {f"{index}.png" for index in range(2, 7)}
+            or homography_names != {f"H_1_{index}" for index in range(2, 7)}
+            or len(reference_paths) != 1
+            or next(iter(reference_paths)).name != "1.png"
+        ):
+            raise ValueError(
+                f"Sequence {sequence!r} does not contain the expected "
+                "reference and five target/homography pairs"
+            )
+
+    unique_paths = {
+        record[field]
+        for record in records
+        for field in ("reference_image", "target_image")
+    }
+    if len(unique_paths) != expected["images"]:
+        raise ValueError(
+            f"Expected {expected['images']} unique {split} images, "
+            f"found {len(unique_paths)}"
+        )
 
     return records
 
 
-def unique_dev_images(records: Iterable[dict]) -> list[dict]:
-    """Build an ordered list of unique development image metadata."""
+def unique_images(records: Iterable[dict]) -> list[dict]:
+    """Build an ordered list of unique image metadata for a split."""
     image_map: dict[Path, dict] = {}
     for record in records:
         for field in ("reference_image", "target_image"):
@@ -132,15 +243,18 @@ def validate_features(features: dict, image_path: Path) -> None:
 def extract_benchmark(
     extractor: XFeatExtractor,
     image_metadata: list[dict],
+    split: str,
 ) -> tuple[list[dict], dict[Path, dict], torch.device]:
     """Warm up XFeat, then extract and benchmark each unique image once."""
     device = extractor.model.dev
     if not isinstance(device, torch.device):
         device = torch.device(device)
 
-    if len(image_metadata) != 60:
+    expected_image_count = EXPECTED_SPLIT_COUNTS[split]["images"]
+    if len(image_metadata) != expected_image_count:
         raise ValueError(
-            f"Expected 60 unique development images, found {len(image_metadata)}"
+            f"Expected {expected_image_count} unique {split} images, "
+            f"found {len(image_metadata)}"
         )
 
     print(f"Actual XFeat device: {device}")
@@ -327,10 +441,14 @@ def summarize_rows(
 def benchmark_matching(
     records: list[dict],
     feature_cache: dict[Path, dict],
+    split: str,
 ) -> list[dict]:
-    """Benchmark cached NN and MNN matching for all development pairs."""
-    if len(records) != 50:
-        raise ValueError(f"Expected 50 development pairs, found {len(records)}")
+    """Benchmark cached NN and MNN matching for all pairs in a split."""
+    expected_pair_count = EXPECTED_SPLIT_COUNTS[split]["pairs"]
+    if len(records) != expected_pair_count:
+        raise ValueError(
+            f"Expected {expected_pair_count} {split} pairs, found {len(records)}"
+        )
 
     # Warm up both methods without recording runtime.
     first_pair = records[0]
@@ -389,9 +507,10 @@ def benchmark_matching(
                 "pairs_per_second": stats["rate_per_second"],
             })
 
-    if len(result_rows) != 100:
+    expected_rows = expected_pair_count * len(MATCHING_METHODS)
+    if len(result_rows) != expected_rows:
         raise RuntimeError(
-            f"Expected 100 matching records, found {len(result_rows)}"
+            f"Expected {expected_rows} matching records, found {len(result_rows)}"
         )
     return result_rows
 
@@ -412,20 +531,23 @@ def validate_outputs(
     matching_rows: list[dict],
     matching_summary: list[dict],
     expected_image_paths: set[str],
+    split: str,
+    metadata: dict,
 ) -> None:
-    if len(extraction_rows) != 60:
+    split_counts = EXPECTED_SPLIT_COUNTS[split]
+    if len(extraction_rows) != split_counts["images"]:
         raise RuntimeError(
             f"Extraction validation failed: {len(extraction_rows)} rows"
         )
 
     extracted_paths = [row["image_relative_path"] for row in extraction_rows]
-    if len(set(extracted_paths)) != 60:
+    if len(set(extracted_paths)) != split_counts["images"]:
         raise RuntimeError("Extraction validation found duplicate or missing images")
     if set(extracted_paths) != expected_image_paths:
         missing_paths = sorted(expected_image_paths - set(extracted_paths))
         unexpected_paths = sorted(set(extracted_paths) - expected_image_paths)
         raise RuntimeError(
-            "Extraction image set does not match the development manifest; "
+            f"Extraction image set does not match the {split} manifest; "
             f"missing={missing_paths}, unexpected={unexpected_paths}"
         )
 
@@ -474,7 +596,8 @@ def validate_outputs(
                     f"{row['image_relative_path']}: {row[field]}"
                 )
 
-    if len(matching_rows) != 100:
+    expected_matching_rows = split_counts["pairs"] * len(MATCHING_METHODS)
+    if len(matching_rows) != expected_matching_rows:
         raise RuntimeError("Matching validation found an incorrect record count")
 
     if {row["method"] for row in matching_rows} != {"nn", "mnn"}:
@@ -486,9 +609,13 @@ def validate_outputs(
             (row["sequence"], row["target_image"])
             for row in method_rows
         ]
-        if len(method_rows) != 50 or len(set(pairs)) != 50:
+        if (
+            len(method_rows) != split_counts["pairs"]
+            or len(set(pairs)) != split_counts["pairs"]
+        ):
             raise RuntimeError(
-                f"Matching validation expected 50 unique {method.upper()} "
+                f"Matching validation expected {split_counts['pairs']} unique "
+                f"{method.upper()} "
                 f"pairs; found {len(set(pairs))} unique records"
             )
         pairs_by_method[method] = set(pairs)
@@ -496,6 +623,11 @@ def validate_outputs(
         raise RuntimeError("NN and MNN pair sets do not match")
 
     for row in matching_rows:
+        if int(row["repetition_count"]) != MATCH_REPETITIONS:
+            raise RuntimeError(
+                f"Unexpected repetition count in {row['sequence']} "
+                f"{row['target_image']} {row['method']}"
+            )
         for field in (
             "mean_matching_runtime_ms",
             "median_matching_runtime_ms",
@@ -515,7 +647,11 @@ def validate_outputs(
         category_counts[row["category"]] = (
             category_counts.get(row["category"], 0) + 1
         )
-    if category_counts != {"illumination": 30, "viewpoint": 30}:
+    expected_category_images = {
+        category: split_counts[f"{category}_sequences"] * 6
+        for category in ("illumination", "viewpoint")
+    }
+    if category_counts != expected_category_images:
         raise RuntimeError(
             f"Unexpected extraction category counts: {category_counts}"
         )
@@ -551,17 +687,26 @@ def validate_outputs(
                 "max_" + runtime_field: stats["max_ms"],
                 timing + "_images_per_second": stats["rate_per_second"],
             }
-            for field, expected in expected_values.items():
+            for field, expected_value in expected_values.items():
                 if field not in summary or not np.isclose(
                     float(summary[field]),
-                    expected,
+                    expected_value,
                     rtol=1e-9,
                 ):
                     raise RuntimeError(
                         f"Extraction summary mismatch: {category}/{field}"
                     )
 
-    if len(matching_summary) != 6:
+    expected_summary_ids = {
+        (category, method)
+        for category in ("illumination", "viewpoint", "overall")
+        for method in MATCHING_METHODS
+    }
+    summary_ids = {
+        (row["category"], row["method"])
+        for row in matching_summary
+    }
+    if len(matching_summary) != 6 or summary_ids != expected_summary_ids:
         raise RuntimeError("Matching summary must contain six category/method records")
     for summary in matching_summary:
         category = summary["category"]
@@ -578,32 +723,121 @@ def validate_outputs(
             for row in group
         ]
         stats = timing_statistics(values)
-        if not np.isclose(
-            float(summary["mean_matching_runtime_ms"]),
-            stats["mean_ms"],
-            rtol=1e-9,
-        ):
-            raise RuntimeError(
-                f"Matching summary mismatch: {category}/{method}"
-            )
+        expected_values = {
+            "mean_matching_runtime_ms": stats["mean_ms"],
+            "median_matching_runtime_ms": stats["median_ms"],
+            "std_matching_runtime_ms": stats["std_ms"],
+            "p90_matching_runtime_ms": stats["p90_ms"],
+            "min_matching_runtime_ms": stats["min_ms"],
+            "max_matching_runtime_ms": stats["max_ms"],
+            "pairs_per_second": stats["rate_per_second"],
+            "repetition_count": MATCH_REPETITIONS,
+        }
+        for field, expected_value in expected_values.items():
+            if not np.isclose(
+                float(summary[field]),
+                expected_value,
+                rtol=1e-9,
+            ):
+                raise RuntimeError(
+                    f"Matching summary mismatch: {category}/{method}/{field}"
+                )
+
+    expected_count_fields = {
+        "sequence_count": split_counts["sequences"],
+        "image_count": split_counts["images"],
+        "pair_count": split_counts["pairs"],
+        "illumination_pair_count": split_counts["illumination_pairs"],
+        "viewpoint_pair_count": split_counts["viewpoint_pairs"],
+    }
+    if metadata.get("dataset_split") != split:
+        raise RuntimeError("Benchmark metadata has the wrong dataset split")
+    for field in (
+        "python_version",
+        "pytorch_version",
+        "opencv_version",
+        "numpy_version",
+        "cpu_processor",
+        "cpu_machine",
+        "execution_device",
+        "xfeat_keypoint_limit",
+        "warmup_image_count",
+        "warmup_matching_runs_per_method",
+        "matching_repetition_count",
+    ):
+        if field not in metadata or metadata[field] is None:
+            raise RuntimeError(f"Benchmark metadata is missing {field}")
+    for field in ("gpu_model", "cuda_available", "cuda_version", "platform"):
+        if field not in metadata:
+            raise RuntimeError(f"Benchmark metadata is missing {field}")
+    if metadata["xfeat_keypoint_limit"] != TOP_K:
+        raise RuntimeError("Benchmark metadata has an unexpected keypoint limit")
+    if metadata["warmup_image_count"] != WARMUP_IMAGE_COUNT:
+        raise RuntimeError("Benchmark metadata has an unexpected image warm-up")
+    if metadata["warmup_matching_runs_per_method"] != WARMUP_MATCH_RUNS:
+        raise RuntimeError("Benchmark metadata has an unexpected matching warm-up")
+    if metadata["matching_repetition_count"] != MATCH_REPETITIONS:
+        raise RuntimeError("Benchmark metadata has an unexpected repetition count")
+    if metadata.get("matching_methods") != list(MATCHING_METHODS):
+        raise RuntimeError("Benchmark metadata has unexpected matching methods")
+    if metadata.get("descriptor_distance_metric") != "L2":
+        raise RuntimeError("Benchmark metadata has an unexpected distance metric")
+    if metadata.get("dataset_counts") != expected_count_fields:
+        raise RuntimeError("Benchmark metadata dataset counts are incorrect")
+    expected_timing_fields = {
+        "disk_loading",
+        "preprocessing",
+        "model_inference",
+        "feature_extraction",
+        "matching",
+        "extraction_sampling",
+        "device_selection",
+    }
+    if set(metadata.get("timing_methodology", {})) != expected_timing_fields:
+        raise RuntimeError("Benchmark metadata timing methodology is incomplete")
 
 
-def main() -> None:
-    records = load_dev_manifest()
-    images = unique_dev_images(records)
+def output_dir_for_split(split: str) -> Path:
+    if split not in EXPECTED_SPLIT_COUNTS:
+        raise ValueError(f"Unsupported split {split!r}; use 'dev' or 'test'.")
+    return OUTPUT_DIR if split == "dev" else OUTPUT_DIR / split
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Benchmark XFeat on one HPatches manifest split."
+    )
+    parser.add_argument(
+        "--split",
+        choices=tuple(EXPECTED_SPLIT_COUNTS),
+        default="dev",
+        help="Manifest split to benchmark (default: dev).",
+    )
+    return parser.parse_args()
+
+
+def main(split: str = "dev") -> None:
+    records = load_manifest(split)
+    images = unique_images(records)
+    output_dir = output_dir_for_split(split)
+
+    if split == "test" and output_dir.resolve() == OUTPUT_DIR.resolve():
+        raise RuntimeError("Test benchmark output path cannot be the dev directory")
 
     print("========== XFeat Benchmark ==========")
-    print(f"Development pairs: {len(records)}")
-    print(f"Unique development images: {len(images)}")
+    print(f"Split: {split}")
+    print(f"Pairs: {len(records)}")
+    print(f"Unique images: {len(images)}")
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
     extractor = XFeatExtractor(top_k=TOP_K)
 
     extraction_rows, feature_cache, device = extract_benchmark(
         extractor,
         images,
+        split,
     )
-    matching_rows = benchmark_matching(records, feature_cache)
+    matching_rows = benchmark_matching(records, feature_cache, split)
 
     feature_extraction_summary = summarize_rows(
         extraction_rows,
@@ -658,10 +892,10 @@ def main() -> None:
                 "repetition_count": MATCH_REPETITIONS,
             })
 
-    extraction_path = OUTPUT_DIR / "xfeat_extraction_per_image.csv"
-    extraction_summary_path = OUTPUT_DIR / "xfeat_extraction_summary.csv"
-    matching_path = OUTPUT_DIR / "xfeat_matching_per_pair.csv"
-    matching_summary_path = OUTPUT_DIR / "xfeat_matching_summary.csv"
+    extraction_path = output_dir / "xfeat_extraction_per_image.csv"
+    extraction_summary_path = output_dir / "xfeat_extraction_summary.csv"
+    matching_path = output_dir / "xfeat_matching_per_pair.csv"
+    matching_summary_path = output_dir / "xfeat_matching_summary.csv"
 
     save_csv(extraction_path, extraction_rows)
     save_csv(extraction_summary_path, extraction_summary)
@@ -682,6 +916,7 @@ def main() -> None:
         "numpy_version": np.__version__,
         "cpu_processor": platform.processor(),
         "cpu_machine": platform.machine(),
+        "platform": platform.platform(),
         "gpu_model": gpu_model,
         "cuda_available": torch.cuda.is_available(),
         "cuda_version": torch.version.cuda,
@@ -696,15 +931,28 @@ def main() -> None:
             "model_inference": "Only XFeat detectAndCompute; CUDA synchronized immediately before and after inference",
             "feature_extraction": "One XFeat inference plus keypoint, descriptor, and score GPU-to-CPU transfer and NumPy conversion; disk loading and preprocessing excluded",
             "matching": "Existing match_features NN/MNN calls timed on CPU with perf_counter",
-            "extraction_sampling": "Each unique development image extracted once after warm-up",
+            "extraction_sampling": (
+                f"Each unique {split} image extracted once after warm-up"
+            ),
             "device_selection": "The upstream XFeat implementation selects CUDA when available; the actual model device is recorded in execution_device",
         },
-        "dataset_split": "dev",
-        "development_sequence_count": len({
-            row["sequence"] for row in records
-        }),
-        "development_image_count": len(images),
-        "development_pair_count": len(records),
+        "dataset_split": split,
+        "dataset_counts": {
+            "sequence_count": len({
+                row["sequence"] for row in records
+            }),
+            "image_count": len(images),
+            "pair_count": len(records),
+            "illumination_pair_count": sum(
+                row["category"] == "illumination" for row in records
+            ),
+            "viewpoint_pair_count": sum(
+                row["category"] == "viewpoint" for row in records
+            ),
+        },
+        "matching_methods": list(MATCHING_METHODS),
+        "descriptor_distance_metric": "L2",
+        "output_directory": str(output_dir),
         "illumination_pair_count": sum(
             row["category"] == "illumination" for row in records
         ),
@@ -712,7 +960,15 @@ def main() -> None:
             row["category"] == "viewpoint" for row in records
         ),
     }
-    metadata_path = OUTPUT_DIR / "xfeat_benchmark_metadata.json"
+    if split == "dev":
+        metadata.update({
+            "development_sequence_count": len({
+                row["sequence"] for row in records
+            }),
+            "development_image_count": len(images),
+            "development_pair_count": len(records),
+        })
+    metadata_path = output_dir / "xfeat_benchmark_metadata.json"
     with metadata_path.open("w", encoding="utf-8") as file:
         json.dump(metadata, file, indent=2)
     print(f"Saved: {metadata_path}")
@@ -726,9 +982,15 @@ def main() -> None:
             image["path"].relative_to(DATASET_DIR).as_posix()
             for image in images
         },
+        split,
+        metadata,
     )
-    print("Validation passed: 60 extraction images and 100 matching records.")
+    print(
+        f"Validation passed: {len(extraction_rows)} extraction images and "
+        f"{len(matching_rows)} matching records for {split}."
+    )
 
 
 if __name__ == "__main__":
-    main()
+    arguments = parse_args()
+    main(arguments.split)

@@ -268,28 +268,30 @@ For example, development and held-out test outputs are stored separately in
 `results/xfeat/dev/` and `results/xfeat/test/`. The evaluator no longer
 overwrites the historical root-level development CSVs.
 
-The development benchmark writes:
+The benchmark writes the same five files to the selected split directory:
 
-- `results/benchmarking/xfeat/xfeat_extraction_per_image.csv`
-- `results/benchmarking/xfeat/xfeat_extraction_summary.csv`
-- `results/benchmarking/xfeat/xfeat_matching_per_pair.csv`
-- `results/benchmarking/xfeat/xfeat_matching_summary.csv`
-- `results/benchmarking/xfeat/xfeat_benchmark_metadata.json`
+- `xfeat_extraction_per_image.csv`
+- `xfeat_extraction_summary.csv`
+- `xfeat_matching_per_pair.csv`
+- `xfeat_matching_summary.csv`
+- `xfeat_benchmark_metadata.json`
 
 From the repository root, using the existing virtual environment, select the
-split explicitly. The evaluator defaults to development when `--split` is
-omitted:
+split explicitly for either the evaluator or benchmark. Both default to
+development when `--split` is omitted:
 
 ```powershell
 .\.venv\Scripts\python.exe -m scripts.matching.evaluate_xfeat_dataset --split dev
 .\.venv\Scripts\python.exe -m scripts.matching.evaluate_xfeat_dataset --split test
-.\.venv\Scripts\python.exe -m scripts.benchmarking.benchmark_xfeat
+.\.venv\Scripts\python.exe -m scripts.benchmarking.benchmark_xfeat --split dev
+.\.venv\Scripts\python.exe -m scripts.benchmarking.benchmark_xfeat --split test
 ```
 
 The evaluation command reads only the selected manifest split and writes to
-that split's output directory. The benchmark remains development-only and
-writes its fixed outputs under `results/benchmarking/xfeat/`. Do not regenerate
-the dataset as part of evaluation.
+that split's output directory. The benchmark preserves the historical
+development output directory `results/benchmarking/xfeat/` and writes test
+benchmark files separately under `results/benchmarking/xfeat/test/`. Do not
+regenerate the dataset as part of evaluation.
 
 ## 16. Test-set protection
 
