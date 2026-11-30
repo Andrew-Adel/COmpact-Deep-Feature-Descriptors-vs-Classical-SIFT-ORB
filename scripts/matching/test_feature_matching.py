@@ -13,9 +13,17 @@ from scripts.matching.homography_evaluation import (
     evaluate_matches_with_homography,
 )
 
+from scripts.matching.ransac_evaluation import (
+    estimate_homography_ransac,
+    evaluate_homography_estimate,
+)
+
 # Configuration
 REFERENCE_IMAGE = Path("data/hpatches/dev/i_autannes/1.png")
 TARGET_IMAGE = Path("data/hpatches/dev/i_autannes/2.png")
+
+# REFERENCE_IMAGE = Path("data/hpatches/dev/v_apprentices/1.png")
+# TARGET_IMAGE = Path("data/hpatches/dev/v_apprentices/2.png")
 
 TOP_K = 500
 MAX_DISPLAY_MATCHES = 100
@@ -86,11 +94,20 @@ def main():
 
     homography_path = Path("data/hpatches/dev/i_autannes/H_1_2")
 
+    # homography_path = Path("data/hpatches/dev/v_apprentices/H_1_2")
+
     homography = np.loadtxt(homography_path).astype(np.float64)
 
     print("\nGround-truth homography:")
     print(homography)
 
+    reference_image = cv2.imread(str(REFERENCE_IMAGE))
+
+    # Load the reference image dimensions
+    if reference_image is None:
+        raise ValueError("Could not read reference image.")
+
+    image_shape = reference_image.shape
 
     # 3. Perform NN and MNN matching.
     for method in ["nn", "mnn"]:
@@ -122,6 +139,113 @@ def main():
                 homography,
                 threshold=3.0,
             )
+
+            # 5. Estimate Homography using RANSAC.
+
+            ransac_result = estimate_homography_ransac(
+                features1,
+                features2,
+                matches,
+                reprojection_threshold=3.0,
+                max_iterations=2000,
+                confidence=0.999,
+            )
+
+            # 7. Compare RANSAC classification with ground truth.
+
+            gt_correct_mask = evaluation["correct_mask"]
+            ransac_inlier_mask = ransac_result["inlier_mask"]
+
+            true_positive = np.count_nonzero(
+                gt_correct_mask & ransac_inlier_mask
+            )
+
+            false_positive = np.count_nonzero(
+                ~gt_correct_mask & ransac_inlier_mask
+            )
+
+            false_negative = np.count_nonzero(
+                gt_correct_mask & ~ransac_inlier_mask
+            )
+
+            true_negative = np.count_nonzero(
+                ~gt_correct_mask & ~ransac_inlier_mask
+            )
+
+            print("\nRANSAC vs Ground-truth Classification:")
+
+            print("GT-correct matches accepted by RANSAC:", true_positive)
+            print("GT-incorrect matches accepted by RANSAC:", false_positive)
+            print("GT-correct matches rejected by RANSAC:", false_negative)
+            print("GT-incorrect matches rejected by RANSAC:", true_negative)
+
+            # Print RANSAC Percision and statistices
+            
+            ransac_gt_precision = (
+                true_positive / ransac_result["num_inliers"]
+                if ransac_result["num_inliers"] > 0 else 0.0
+            )
+
+            ransac_gt_recall = (
+                true_positive / evaluation["num_correct"]
+                if evaluation["num_correct"] > 0 else 0.0
+            )
+
+            print(
+                "Ground-truth precision of RANSAC inliers:",
+                f"{ransac_gt_precision * 100:.2f}%"
+            )
+
+            print(
+                "Retention of GT-correct matches:",
+                f"{ransac_gt_recall * 100:.2f}%"
+            )
+
+
+            print("\nRANSAC Evaluation:")
+
+            print("Total matches:", ransac_result["num_matches"])
+            print("RANSAC inliers:", ransac_result["num_inliers"])
+            print("RANSAC outliers:", ransac_result["num_outliers"])
+
+            print(
+                "RANSAC inlier ratio:",
+                f'{ransac_result["inlier_ratio"] * 100:.2f}%'
+            )
+
+            # 6. Evaluate Estimated Homography against Ground Truth.
+
+            if ransac_result["homography"] is not None:
+
+                print("\nEstimated Homography:")
+                print(ransac_result["homography"])
+
+                homography_evaluation = evaluate_homography_estimate(
+                    ransac_result["homography"],
+                    homography,
+                    image_shape,
+                )
+
+                print("\nHomography Accuracy:")
+
+                print(
+                    "Mean corner error:",
+                    f'{homography_evaluation["mean_corner_error"]:.4f} px'
+                )
+
+                print(
+                    "Maximum corner error:",
+                    f'{homography_evaluation["max_corner_error"]:.4f} px'
+                )
+
+                print(
+                    "Individual corner errors:",
+                    homography_evaluation["corner_errors"]
+                )
+
+            else:
+
+                print("RANSAC could not estimate a homography.")
 
             # Print Evaluataion of first 10 Matches
             print("\nFirst 10 matches:")
