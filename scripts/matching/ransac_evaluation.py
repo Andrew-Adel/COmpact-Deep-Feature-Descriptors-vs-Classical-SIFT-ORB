@@ -132,7 +132,7 @@ def evaluate_homography_estimate(
     estimated_corners = cv2.perspectiveTransform(
         corners, estimated_homography
     )
-    
+
     if not np.all(np.isfinite(gt_corners)):
         raise ValueError("Ground-truth projection contains invalid coordinates.")
 
@@ -145,8 +145,30 @@ def evaluate_homography_estimate(
         axis=2
     ).ravel()
 
+    # Image center.
+    center = np.array(
+        [[(width - 1) / 2, (height - 1) / 2]],
+        dtype=np.float32
+    ).reshape(-1, 1, 2)
+
+    gt_center = cv2.perspectiveTransform(
+        center, ground_truth_homography
+    )
+
+    estimated_center = cv2.perspectiveTransform(
+        center, estimated_homography
+    )
+
+    center_error = float(
+        np.linalg.norm(gt_center - estimated_center)
+    )
+
+
     return {
         "corner_errors": corner_errors,
         "mean_corner_error": float(np.mean(corner_errors)),
-        "max_corner_error": float(np.max(corner_errors))
+        "max_corner_error": float(np.max(corner_errors)),
+        "gt_projected_center": gt_center.reshape(2),
+        "estimated_projected_center": estimated_center.reshape(2),
+        "center_error": center_error,
     }
