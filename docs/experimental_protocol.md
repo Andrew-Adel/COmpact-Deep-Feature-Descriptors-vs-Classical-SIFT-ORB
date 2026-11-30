@@ -98,12 +98,20 @@ implementation has its own device selection; the benchmark records and prints
 the actual model device. The recorded development benchmark ran on `cuda`.
 Do not assume that passing a CPU image tensor forces CPU inference.
 
+The Phase 3 SIFT baseline uses `cv2.SIFT_create(nfeatures=500)`. Remaining
+OpenCV SIFT parameters are left at their library defaults. Images are read in
+BGR, converted to single-channel `uint8` grayscale, and processed without
+resizing or cropping. SIFT runs on the CPU; returned `(x, y)` coordinates are
+in the original image pixel coordinate system, and the score array contains
+OpenCV keypoint responses. A stable descending-response cap enforces the 500
+feature maximum if OpenCV returns more features tied at its cutoff.
+
 ## 7. Feature budget
 
-`TOP_K` is 500 in both the development evaluator and benchmark. This is a
-maximum, not a guarantee that every image must produce exactly 500 keypoints.
-The benchmark validates that each count is within 0–500 and that keypoints,
-descriptors, and scores have matching row counts.
+The maximum feature budget is 500 for both XFeat and SIFT. This is a maximum,
+not a guarantee that every image produces exactly 500 keypoints. The XFeat
+benchmark validates counts within 0–500; the SIFT extractor enforces the same
+maximum.
 
 The recorded development benchmark produced 500 features per image, but that
 observed count does not change the configured maximum.
@@ -122,21 +130,26 @@ recorded 500-by-64 arrays, this is 128,000 bytes per image. This is
 descriptor-array storage only; it excludes keypoints, scores, model weights,
 Python objects, and other feature-record overhead.
 
-For the intended classical comparison, floating-point SIFT descriptors are
-planned to use L2 distance and binary ORB descriptors are planned to remain
-`uint8` and use Hamming distance. These are intended settings, not yet
-verified implementations. In particular, the current shared
+SIFT returns keypoints as `(N, 2)` `float32`, descriptors as `(N, 128)`
+`float32`, and keypoint responses as `(N,)` `float32`. When no keypoints are
+detected, it returns correctly shaped empty arrays. Its descriptor storage is
+measured from the NumPy array's `nbytes`; 500 full descriptors occupy 256,000
+bytes per image, excluding other feature data and object overhead.
+
+SIFT uses L2 distance. ORB descriptors are still intended to remain `uint8`
+and use Hamming distance; that implementation is not part of Phase 3. In
+particular, the current shared
 [`feature_matching.py`](../scripts/matching/feature_matching.py) converts both
 input descriptor arrays to `float32` unconditionally, despite its docstring
 mentioning ORB/Hamming. ORB's binary representation and Hamming matching
 therefore require correction and independent validation before ORB results can
-be considered compliant. No code change is made as part of this protocol
-document.
+be considered compliant.
 
 ## 9. NN and MNN matching
 
 For XFeat, matching uses the existing `match_features()` function with
 `cv2.NORM_L2`.
+The SIFT development evaluator uses the same function and L2 norm.
 
 - **NN:** OpenCV `BFMatcher` with `crossCheck=False`; `match()` returns the
   nearest target descriptor for each query descriptor.
@@ -234,6 +247,13 @@ The benchmark checks the actual model device and synchronizes CUDA for timed
 GPU inference. Its recorded run identifies the execution device as CUDA. CPU
 matching times are independent of CUDA.
 
+The SIFT benchmark is CPU-only and has no model-inference or GPU-transfer
+stage. Its extraction runtime includes `detectAndCompute` and feature-array
+preparation; disk loading and BGR-to-grayscale preprocessing are timed
+separately. It uses five unmeasured image warm-ups, two unmeasured matching
+warm-ups per method on the first pair, and ten timed matching calls per pair
+and method. Descriptor storage is the SIFT descriptor array's `nbytes`.
+
 ## 14. Hardware and software environment
 
 The values below are from
@@ -293,6 +313,16 @@ development output directory `results/benchmarking/xfeat/` and writes test
 benchmark files separately under `results/benchmarking/xfeat/test/`. Do not
 regenerate the dataset as part of evaluation.
 
+The SIFT development evaluator writes `matching_results.csv`, `summary.csv`,
+and `metadata.json` under `results/sift/dev/`. Its benchmark writes per-image
+and per-pair CSVs, summaries, and metadata under `results/benchmarking/sift/dev/`.
+Run SIFT development only with:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.matching.evaluate_sift_dataset
+.\.venv\Scripts\python.exe -m scripts.benchmarking.benchmark_sift
+```
+
 ## 16. Test-set protection
 
 The test set is held out for final evaluation:
@@ -325,11 +355,10 @@ tuning has been performed for this protocol freeze.
 | RANSAC threshold, iterations, confidence, seed | 3.0 px, 2,000, 0.999, and 42 in the evaluator and RANSAC call. |
 | Geometry sampling | Confirmed: image corners, center, and a 5x5 grid; horizon indicator is sampled. |
 | Runtime measurement and hardware metadata | Confirmed in the benchmark implementation and recorded metadata. |
-| Test execution support | Not yet implemented: current scripts filter development records and write development output names. Do not run test until a separate split/output adaptation is reviewed. |
+| XFeat test execution support | Split selection and separate outputs are implemented; the XFeat test evaluator and benchmark have been run using the frozen development protocol. |
+| SIFT development baseline | Implemented and evaluated/benchmarked on the development split only; no SIFT test run is included in Phase 3. |
 | ORB Hamming support | Not verified: `match_features()` unconditionally casts descriptor arrays to float32. The ORB docstring claim is not sufficient evidence of working binary matching. |
 | Pinned XFeat source/checkpoint revision | Not recorded: the Torch Hub call names the repository and entry point but does not pin a commit or checkpoint hash. Preserve the current cached model for the planned test run and record a revision/hash if it can be obtained without changing the model. |
 
-No source or configuration code was changed while freezing this document.
-The current frozen values apply to XFeat evaluation and the shared evaluator
-settings; the test-specific runner and classical-method implementations remain
-pending.
+The SIFT baseline reuses the frozen ground-truth, RANSAC, and matching
+parameters; it does not change those protocol values. ORB remains pending.
