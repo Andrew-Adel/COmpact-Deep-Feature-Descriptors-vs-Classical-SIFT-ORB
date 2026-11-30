@@ -1,8 +1,14 @@
+import argparse
 import csv
+import json
+import platform
+import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import cv2
 import numpy as np
+import torch
 
 from scripts.xfeat.feature_extraction_xfeat import XFeatExtractor
 from scripts.matching.feature_matching import match_features
@@ -22,8 +28,7 @@ from scripts.matching.ransac_evaluation import (
 DATASET_DIR = Path("data/hpatches")
 MANIFEST_PATH = DATASET_DIR / "manifest.csv"
 
-OUTPUT_DIR = Path("results/xfeat")
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+OUTPUT_ROOT = Path("results/xfeat")
 
 # Feature extraction
 TOP_K = 500
@@ -42,22 +47,43 @@ RANSAC_CONFIDENCE = 0.999
 # Reproducibility
 RANDOM_SEED = 42
 
-# Output files
-DETAILED_RESULTS_PATH = OUTPUT_DIR / "xfeat_dev_results.csv"
-SUMMARY_RESULTS_PATH = OUTPUT_DIR / "xfeat_dev_summary.csv"
+EXPECTED_SPLIT_COUNTS = {
+    "dev": {
+        "sequences": 10,
+        "images": 60,
+        "pairs": 50,
+        "illumination_sequences": 5,
+        "viewpoint_sequences": 5,
+        "illumination_pairs": 25,
+        "viewpoint_pairs": 25,
+    },
+    "test": {
+        "sequences": 40,
+        "images": 240,
+        "pairs": 200,
+        "illumination_sequences": 20,
+        "viewpoint_sequences": 20,
+        "illumination_pairs": 100,
+        "viewpoint_pairs": 100,
+    },
+}
 
 
 # ============================================================
 # Data loading
 # ============================================================
 
-def load_dev_manifest():
+def load_manifest(split):
     """
-    Load development pairs from the HPatches manifest.
+    Load and validate pairs from the requested HPatches manifest split.
 
     Manifest paths are relative to DATASET_DIR.
-    Test records are deliberately excluded.
     """
+
+    if split not in EXPECTED_SPLIT_COUNTS:
+        raise ValueError(
+            f"Unsupported split {split!r}; use 'dev' or 'test'."
+        )
 
     if not MANIFEST_PATH.is_file():
         raise FileNotFoundError(
@@ -91,16 +117,31 @@ def load_dev_manifest():
 
         records = [
             row for row in reader
-            if row["split"] == "dev"
+            if row["split"] == split
         ]
 
     if not records:
         raise ValueError(
-            "No development records were found in the manifest."
+            f"No {split!r} records were found in the manifest."
+        )
+
+    expected = EXPECTED_SPLIT_COUNTS[split]
+    pair_ids = [
+        (row["sequence"], row["reference_image"], row["target_image"])
+        for row in records
+    ]
+    if len(pair_ids) != len(set(pair_ids)):
+        raise ValueError(
+            f"Duplicate {split!r} pair records were found in the manifest."
         )
 
     # Resolve manifest-relative paths.
     for record in records:
+        if record["split"] != split:
+            raise ValueError(
+                f"Manifest split mismatch: expected {split!r}, "
+                f"found {record['split']!r}"
+            )
         for field in (
             "reference_image",
             "target_image",
@@ -126,6 +167,92 @@ def load_dev_manifest():
                     f"File referenced by manifest does not exist: "
                     f"{record[field]}"
                 )
+
+    category_pair_counts = {
+        category: sum(
+            record["category"] == category for record in records
+        )
+        for category in ("illumination", "viewpoint")
+    }
+    sequences_by_category = {}
+    records_by_sequence = {}
+    for record in records:
+        sequence = record["sequence"]
+        category = record["category"]
+        records_by_sequence.setdefault(sequence, []).append(record)
+        previous_category = sequences_by_category.setdefault(
+            sequence,
+            category,
+        )
+        if previous_category != category:
+            raise ValueError(
+                f"Sequence {sequence!r} has inconsistent categories."
+            )
+
+    for sequence, sequence_records in records_by_sequence.items():
+        target_names = {
+            record["target_image"].name for record in sequence_records
+        }
+        homography_names = {
+            record["homography"].name for record in sequence_records
+        }
+        reference_paths = {
+            record["reference_image"] for record in sequence_records
+        }
+        expected_targets = {f"{index}.png" for index in range(2, 7)}
+        expected_homographies = {
+            f"H_1_{index}" for index in range(2, 7)
+        }
+        if (
+            len(sequence_records) != 5
+            or target_names != expected_targets
+            or homography_names != expected_homographies
+            or len(reference_paths) != 1
+            or next(iter(reference_paths)).name != "1.png"
+        ):
+            raise ValueError(
+                f"Sequence {sequence!r} does not contain the expected "
+                "reference and five target/homography pairs."
+            )
+
+    image_paths = {
+        record[field]
+        for record in records
+        for field in ("reference_image", "target_image")
+    }
+    if len(records) != expected["pairs"]:
+        raise ValueError(
+            f"Expected {expected['pairs']} {split!r} pairs; "
+            f"found {len(records)}."
+        )
+    if len(sequences_by_category) != expected["sequences"]:
+        raise ValueError(
+            f"Expected {expected['sequences']} {split!r} sequences; "
+            f"found {len(sequences_by_category)}."
+        )
+    for category in ("illumination", "viewpoint"):
+        expected_sequences = expected[f"{category}_sequences"]
+        actual_sequences = sum(
+            sequence_category == category
+            for sequence_category in sequences_by_category.values()
+        )
+        if actual_sequences != expected_sequences:
+            raise ValueError(
+                f"Expected {expected_sequences} {split!r} {category} "
+                f"sequences; found {actual_sequences}."
+            )
+    if len(image_paths) != expected["images"]:
+        raise ValueError(
+            f"Expected {expected['images']} unique {split!r} images; "
+            f"found {len(image_paths)}."
+        )
+    for category in ("illumination", "viewpoint"):
+        expected_pairs = expected[f"{category}_pairs"]
+        if category_pair_counts[category] != expected_pairs:
+            raise ValueError(
+                f"Expected {expected_pairs} {split!r} {category} pairs; "
+                f"found {category_pair_counts[category]}."
+            )
 
     return records
 
@@ -699,24 +826,111 @@ def save_csv_results(results, output_path):
 # Main evaluation pipeline
 # ============================================================
 
-def main():
+def build_run_metadata(split, records, extractor):
+    """Build a reproducibility record for one split evaluation."""
+    category_pair_counts = {
+        category: sum(
+            record["category"] == category for record in records
+        )
+        for category in ("illumination", "viewpoint")
+    }
+    image_paths = {
+        record[field]
+        for record in records
+        for field in ("reference_image", "target_image")
+    }
+    model_device = getattr(
+        extractor.model,
+        "dev",
+        getattr(extractor, "device", "unknown"),
+    )
+    model_device = torch.device(model_device)
+    gpu_name = (
+        torch.cuda.get_device_name(model_device.index or 0)
+        if model_device.type == "cuda"
+        else None
+    )
+
+    return {
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "split": split,
+        "dataset": {
+            "manifest": str(MANIFEST_PATH),
+            "sequence_count": len({
+                record["sequence"] for record in records
+            }),
+            "image_count": len(image_paths),
+            "pair_count": len(records),
+            "category_pair_counts": category_pair_counts,
+        },
+        "model": {
+            "torch_hub_repository": "verlab/accelerated_features",
+            "torch_hub_entry_point": "XFeat",
+            "pretrained": True,
+            "top_k": TOP_K,
+            "execution_device": str(model_device),
+            "gpu_name": gpu_name,
+        },
+        "evaluation": {
+            "matching_methods": list(MATCHING_METHODS),
+            "descriptor_metric": "L2",
+            "ground_truth_reprojection_threshold_px": (
+                GT_REPROJECTION_THRESHOLD
+            ),
+            "ransac_method": "cv2.RANSAC",
+            "ransac_reprojection_threshold_px": (
+                RANSAC_REPROJECTION_THRESHOLD
+            ),
+            "ransac_max_iterations": RANSAC_MAX_ITERATIONS,
+            "ransac_confidence": RANSAC_CONFIDENCE,
+            "opencv_rng_seed": RANDOM_SEED,
+        },
+        "environment": {
+            "python_version": platform.python_version(),
+            "python_executable": sys.executable,
+            "platform": platform.platform(),
+            "machine": platform.machine(),
+            "processor": platform.processor(),
+            "pytorch_version": str(torch.__version__),
+            "opencv_version": cv2.__version__,
+            "numpy_version": np.__version__,
+            "cuda_available": torch.cuda.is_available(),
+            "cuda_version": torch.version.cuda,
+        },
+    }
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Evaluate XFeat on one HPatches manifest split."
+    )
+    parser.add_argument(
+        "--split",
+        choices=tuple(EXPECTED_SPLIT_COUNTS),
+        default="dev",
+        help="Manifest split to evaluate (default: dev).",
+    )
+    return parser.parse_args()
+
+
+def main(split="dev"):
 
     # Ensure deterministic OpenCV RANSAC random-number behavior.
     cv2.setRNGSeed(RANDOM_SEED)
 
     # --------------------------------------------------------
-    # 1. Load development dataset
+    # 1. Load the requested manifest split
     # --------------------------------------------------------
 
-    records = load_dev_manifest()
+    records = load_manifest(split)
 
     sequences = {
         record["sequence"] for record in records
     }
 
     print("========== Dataset ==========")
-    print("Development pairs:", len(records))
-    print("Development sequences:", len(sequences))
+    print(f"{split.capitalize()} pairs:", len(records))
+    print(f"{split.capitalize()} sequences:", len(sequences))
     print("Matching methods:", ", ".join(MATCHING_METHODS))
     print("Expected result rows:", len(records) * len(MATCHING_METHODS))
 
@@ -725,6 +939,7 @@ def main():
     # --------------------------------------------------------
 
     extractor = XFeatExtractor(top_k=TOP_K)
+    run_metadata = build_run_metadata(split, records, extractor)
 
     # --------------------------------------------------------
     # 3. Extract and cache features
@@ -917,10 +1132,13 @@ def main():
     # 7. Save detailed per-pair results
     # --------------------------------------------------------
 
-    save_csv_results(
-        results,
-        DETAILED_RESULTS_PATH,
-    )
+    output_dir = OUTPUT_ROOT / split
+    output_dir.mkdir(parents=True, exist_ok=True)
+    detailed_results_path = output_dir / "matching_results.csv"
+    summary_results_path = output_dir / "summary.csv"
+    metadata_path = output_dir / "metadata.json"
+
+    save_csv_results(results, detailed_results_path)
 
     # --------------------------------------------------------
     # 8. Generate and save summary statistics
@@ -928,10 +1146,10 @@ def main():
 
     summary_results = calculate_summary(results)
 
-    save_csv_results(
-        summary_results,
-        SUMMARY_RESULTS_PATH,
-    )
+    save_csv_results(summary_results, summary_results_path)
+    with metadata_path.open("w", encoding="utf-8") as file:
+        json.dump(run_metadata, file, indent=2)
+    print("Saved:", metadata_path)
 
     # --------------------------------------------------------
     # 9. Final experiment report
@@ -939,8 +1157,8 @@ def main():
 
     print("\n========== Evaluation Completed ==========")
 
-    print("Development pairs:", len(records))
-    print("Development sequences:", len(sequences))
+    print(f"{split.capitalize()} pairs:", len(records))
+    print(f"{split.capitalize()} sequences:", len(sequences))
     print("Matching methods:", len(MATCHING_METHODS))
     print("Detailed result rows:", len(results))
     print("Summary result rows:", len(summary_results))
@@ -955,9 +1173,11 @@ def main():
         sum(row["homography_evaluable"] for row in results),
     )
 
-    print("Detailed results:", DETAILED_RESULTS_PATH.resolve())
-    print("Summary results:", SUMMARY_RESULTS_PATH.resolve())
+    print("Detailed results:", detailed_results_path.resolve())
+    print("Summary results:", summary_results_path.resolve())
+    print("Metadata:", metadata_path.resolve())
 
 
 if __name__ == "__main__":
-    main()
+    arguments = parse_args()
+    main(arguments.split)
