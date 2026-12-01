@@ -1,0 +1,364 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[round]{natbib}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, linkcolor=blue!50!black, citecolor=blue!50!black, urlcolor=blue!50!black}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{subcaption}
+
+\title{\LARGE Compact Deep Feature Descriptors vs. Classical SIFT/ORB\\[4pt]
+\large Final Report}
+\author{
+  Nathan Romany Fares\\\small Student ID: 2500049
+  \and
+  Abdelrahman Mohamed Mohamed\\\small Student ID: 2500028
+  \and
+  Andrew Adel Hosny\\\small Student ID: 26000869
+}
+\date{Milestone 3 --- \textit{[Submission date to be completed]}\\
+CSE681 (PG2024) --- Advanced Digital Image and Video Processing}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Local-feature matching must balance correspondence quality, compact descriptors, and computation across changes in illumination and viewpoint. This project evaluates pretrained XFeat against OpenCV SIFT and ORB on the manifest-defined HPatches held-out test split: 40 sequences, 240 unique images, and 200 reference-to-target pairs. Each method uses a maximum budget of 500 keypoints, NN and MNN matching, a strict 3-pixel ground-truth correctness threshold, and the same RANSAC and geometric evaluation protocol. On this test subset, ORB had the highest NN pooled precision (25.58\%), while SIFT had the highest MNN pooled precision (52.38\%); these are descriptive results, not universal rankings. Descriptor storage ranged from 32 bytes per ORB feature to 512 bytes per SIFT feature, with XFeat using 256 bytes. Mean full extraction times were 17.579 ms/image for XFeat on CUDA, 85.751 ms/image for SIFT on CPU, and 13.651 ms/image for ORB on CPU; hardware and timing boundaries differ, so these values are not a hardware-independent speed comparison. The results show method-dependent trade-offs rather than one dominant method across all measures.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+Local feature detectors and descriptors provide sparse image correspondences that can support registration, visual localization, and geometric reconstruction. The practical difficulty is to find corresponding points that remain useful despite appearance changes caused by illumination and geometric changes caused by viewpoint. A feature system also has to fit a compute and memory budget: descriptor length affects storage and distance computation, while the detector and descriptor pipeline affects extraction latency.
+
+Handcrafted methods such as SIFT and ORB encode different design choices: SIFT uses floating-point descriptors intended to be distinctive under local scale and orientation changes, while ORB combines oriented FAST keypoints with binary descriptors for efficient matching \citep{Lowe2004SIFT,Rublee2011ORB}. Learned methods provide a complementary approach. XFeat is a pretrained learned feature extractor designed for lightweight image matching; this project uses its released inference path rather than training a new model \citep{Potje2024XFeat}. ALIKED is discussed as related work on learned keypoint and descriptor extraction, but it is not implemented here \citep{Zhao2023ALIKED}.
+
+We compare these three implementations on a fixed HPatches subset with the same image pairs, feature cap, correspondence threshold, and geometric verification parameters. The primary contributions are a dtype-aware shared NN/MNN matcher, split-aware evaluation and benchmarking outputs for all three methods, and a test-only unified comparison that distinguishes pooled precision from mean per-pair precision. On the held-out split, the best pooled precision depends on the matching mode: ORB for NN and SIFT for MNN. ORB has the smallest descriptor array, but extraction runtime and matching quality do not reduce to descriptor size alone. XFeat was run on CUDA while the classical extractors were run on CPU, which limits direct runtime interpretation.
+
+\section{Related Work}
+\label{sec:related}
+\textbf{Handcrafted local features.} SIFT detects scale-space extrema and describes local gradient structure, establishing a widely used baseline for invariant local matching \citep{Lowe2004SIFT}. ORB was introduced as a computationally efficient alternative based on oriented FAST keypoints and rotated BRIEF-style binary descriptors \citep{Rublee2011ORB}. These methods motivate the classical comparison but do not imply that the project reproduces their published benchmark tables.
+
+\textbf{Local-feature evaluation.} HPatches provides sequences with controlled illumination and viewpoint variation and is accompanied by homographies for evaluating local descriptors and matching \citep{Balntas2017HPatches}. The project uses a prepared, manifest-defined subset of these sequences. The selected test results therefore characterize this subset and protocol, not the full universe of image-matching conditions.
+
+\textbf{Learned feature extraction.} Recent learned approaches explore jointly producing keypoints and descriptors with different efficiency and matching designs. ALIKED uses deformable transformations in a lighter keypoint-and-descriptor extraction network \citep{Zhao2023ALIKED}; it is included only as literature context. XFeat revisits design choices for resource-efficient feature extraction and matching \citep{Potje2024XFeat}. Here XFeat is used as a pretrained inference-only method and is compared with SIFT and ORB under the project's own frozen protocol, not under the original paper's full benchmark suite.
+
+\section{Method}
+\label{sec:method}
+The implemented pipeline is: load a manifest pair, extract and cache features for each unique image, match cached descriptors with NN or MNN, test tentative correspondences against the ground-truth homography, estimate a separate homography from matches using RANSAC, and compare the estimated geometry with ground truth. No training or fine-tuning stage is present.
+
+\subsection*{XFeat}
+The extractor loads the pretrained \texttt{XFeat} entry point from the Torch Hub repository \url{verlab/accelerated_features}, sets evaluation mode, and calls \texttt{detectAndCompute} under inference mode. The configured maximum is 500 features. Output arrays are keypoints of shape $(N,2)$, float32 descriptors of shape $(N,64)$, and float32 scores of shape $(N,)$. The model runs on CUDA when available; the recorded test benchmark ran on the NVIDIA GeForce RTX 3050 Laptop GPU. There is no training or fine-tuning. The saved metadata identifies the hub repository and entry point but does not pin an immutable repository revision or model-weights checksum.
+
+\subsection*{SIFT}
+SIFT uses \texttt{cv2.SIFT\_create(nfeatures=500)} with other OpenCV SIFT parameters left at their defaults. It returns original-image $(x,y)$ keypoint coordinates, 128-dimensional float32 descriptors, and float32 responses. A stable response-ranked cap enforces the maximum if OpenCV returns more features tied at the cutoff. Extraction is CPU-based.
+
+\subsection*{ORB}
+ORB uses \texttt{cv2.ORB\_create(nfeatures=500)} with scale factor 1.2, 8 levels, edge threshold 31, first level 0, \texttt{WTA\_K=2}, Harris scoring, patch size 31, and FAST threshold 20. It returns original-image coordinates, 32-byte uint8 descriptors, and float32 responses. The configured \texttt{WTA\_K=2} uses Hamming distance. A stable response-ranked cap enforces the 500-feature maximum. Extraction is CPU-based.
+
+\subsection*{Matching and geometric evaluation}
+The shared matcher implements NN using OpenCV's brute-force matcher without cross-check and MNN using cross-check, which retains reciprocal nearest-neighbor assignments. XFeat and SIFT use L2 distance over float32 descriptors; ORB uses Hamming distance over uint8 descriptors. There is no ratio test. Invalid descriptor dtype/metric combinations are rejected, and empty feature sets return an empty match list.
+
+For each tentative match, the reference coordinate is transformed by the manifest homography into the target image. A correspondence is correct when its Euclidean reprojection error is strictly less than 3.0 pixels. Separately, a homography is estimated from the matched coordinate pairs using OpenCV RANSAC; the ground-truth homography is not passed into this estimator. RANSAC uses a 3-pixel reprojection threshold, 2,000 maximum iterations, confidence 0.999, and OpenCV RNG seed 42. Estimated homographies are compared with ground truth using corner, center, and regular 5-by-5 grid reprojection errors, plus grid-validity and sampled horizon diagnostics.
+
+\section{Experimental Setup}
+\label{sec:setup}
+
+\subsection{Dataset}
+The dataset is a prepared subset of the full-image HPatches sequences. It contains 50 sequences total: 25 illumination and 25 viewpoint sequences. Each sequence contains six images and five reference-to-target homographies, giving 300 unique images and 250 image pairs. The development split has 10 sequences (5 per category), 60 images, and 50 pairs. The held-out test split has 40 sequences (20 per category), 240 images, and 200 pairs. The manifest is the authority for split membership and pair paths; each sequence contributes reference image 1 and targets 2 through 6.
+
+The preparation script samples sequences independently by category using Python's seeded \texttt{random.Random}: seed 42 for illumination and seed 43 for viewpoint when the script's default seed 42 is used. It assigns the first five selected sequences of each category to development and the remaining twenty to test. These are preparation-script defaults; the existing manifest, rather than a new sampling run, defines this experiment. The repository includes SHA-256 checksums for prepared dataset files. No authoritative license statement was found in the repository, so this report makes no license claim.
+
+The source PPM images were converted to RGB PNG without resizing or cropping; the original pixel dimensions and coordinates were retained. At runtime, XFeat loads BGR pixels, converts to RGB, scales float32 values to $[0,1]$, and constructs a CHW tensor. SIFT and ORB load the same images and convert them to uint8 grayscale. No geometric coordinate transform is applied, so the supplied homographies remain in the original full-image coordinate system.
+
+\subsection{Baselines}
+The comparison consists of pretrained XFeat, OpenCV SIFT, and OpenCV ORB. All have a maximum of 500 keypoints per image. This is a cap, not a guarantee: on the test split, XFeat produced 500 per image, SIFT averaged 494.904 keypoints (range 264--500), and ORB averaged 499.229 (range 366--500). SIFT and ORB serve as in-project classical baselines; published results are not treated as directly reproduced because the original datasets and protocols are not identical.
+
+\subsection{Metrics \& Protocol}
+The frozen settings are shared across methods: NN and MNN matching; no ratio test; a strict ground-truth correspondence threshold of less than 3 pixels; RANSAC reprojection threshold 3 pixels; 2,000 maximum RANSAC iterations; confidence 0.999; and OpenCV RNG seed 42. Matching uses L2 for XFeat/SIFT and Hamming for ORB. The same manifest-defined test pairs and full-resolution coordinate system are used for each method.
+
+For pair $i$, let $m_i$ be the number of tentative matches and $c_i$ the number labelled correct by the ground-truth homography. Pooled correspondence precision is
+\[
+  P_{\mathrm{pooled}} =
+  \frac{\sum_i c_i}{\sum_i m_i},
+\]
+while mean per-pair precision is
+\[
+  P_{\mathrm{pair}} =
+  \frac{1}{n}\sum_{i=1}^{n} p_i,\qquad
+  p_i =
+  \begin{cases}
+    c_i/m_i, & m_i>0,\\
+    0, & m_i=0.
+  \end{cases}
+\]
+The first weights every tentative correspondence equally; the second weights each pair equally. Homography estimation rate is the number of returned estimates divided by all pairs. Evaluable rate is reported separately. RANSAC inlier count and ratio describe the RANSAC classification and are not the same as ground-truth correctness. For geometric errors, the reported aggregate is the arithmetic mean across evaluable pairs of the corresponding per-pair statistic (for example, each pair's median 5-by-5 grid error); it is not a pooled pixel-level median.
+
+Benchmark extraction uses five unmeasured image warm-ups, then one timed extraction observation per unique image. Matching uses cached CPU NumPy descriptors, two unmeasured warm-ups per method on the first pair, then ten timed calls per pair and method. Timings use \texttt{time.perf\_counter}. XFeat model-inference timing covers synchronized \texttt{detectAndCompute} only; full XFeat extraction additionally includes output transfer to CPU and NumPy conversion. Disk reading and preprocessing are measured separately and excluded. SIFT/ORB extraction timing includes detector/descriptor computation and feature-array preparation on preprocessed grayscale input, but excludes disk reading and grayscale conversion. Matching timing covers the CPU \texttt{match\_features} call and excludes extraction.
+
+Extraction statistics are over per-image observations. Matching summaries are over each pair's mean of ten timed calls; the reported matching standard deviation is across pair-level means, not across the pooled individual repetition samples. Standard deviation is the sample standard deviation and P90 uses NumPy's percentile calculation. In the recorded environment, XFeat extraction ran on CUDA while SIFT and ORB extraction and all matching ran on CPU. Runtime values therefore describe these implementations on their recorded hardware and timing boundaries, not a hardware-independent algorithm-speed comparison.
+
+\section{Results}
+\label{sec:results}
+The main quantitative results below use the 200-pair held-out test split only. Each method has 200 NN and 200 MNN evaluation records. The values are transcribed from the persisted unified comparison CSVs; no evaluation or benchmark was run to generate this report.
+
+\subsection{Main quantitative comparison}
+Table~\ref{tab:main} reports correspondence counts and both precision estimands. All methods returned an estimated, evaluable homography for every test pair, but the geometry table in Section~\ref{sec:geometry-results} shows why that 100\% estimation rate must not be interpreted as 100\% accurate registration.
+
+\begin{table}[tb]
+\centering
+\scriptsize
+\caption{Held-out test matching results. Pooled precision is total correct divided by total tentative matches; mean pair precision is the unweighted average of pair-level precision.}
+\label{tab:main}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+\textbf{Method} & \textbf{Mode} & \textbf{Pairs} & \textbf{Matches} & \textbf{Correct} & \textbf{Pooled precision} & \textbf{Mean pair precision} & \textbf{Estimated/evaluable} \\
+\midrule
+XFeat & NN  & 200 & 100,000 & 19,897 & 19.90\% & 19.90\% & 200/200 \\
+XFeat & MNN & 200 & 44,614  & 18,685 & 41.88\% & 38.02\% & 200/200 \\
+SIFT  & NN  & 200 & 98,820  & 21,893 & 22.15\% & 22.26\% & 200/200 \\
+SIFT  & MNN & 200 & 38,651  & 20,245 & 52.38\% & 45.09\% & 200/200 \\
+ORB   & NN  & 200 & 99,775  & 25,519 & 25.58\% & 25.59\% & 200/200 \\
+ORB   & MNN & 200 & 35,889  & 17,593 & 49.02\% & 43.14\% & 200/200 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+For NN, ORB has the largest pooled precision in this test subset (25.58\%, 25,519 of 99,775 matches). For MNN, SIFT has the largest pooled precision (52.38\%, 20,245 of 38,651 matches). These are descriptive comparisons under this subset and configuration, not universal rankings or significance-tested conclusions. The corresponding mean per-pair precisions are separately reported because pairwise match counts differ.
+
+\subsection{NN versus MNN}
+MNN is more selective than NN for each method. On this test split, it increases pooled precision from 19.90\% to 41.88\% for XFeat, 22.15\% to 52.38\% for SIFT, and 25.58\% to 49.02\% for ORB. The lower match counts also mean that MNN does not retain the NN total of correct correspondences: correct counts decrease from 19,897 to 18,685 for XFeat, 21,893 to 20,245 for SIFT, and 25,519 to 17,593 for ORB. Figure~\ref{fig:nn-mnn} shows pooled precision together with tentative matches per pair, making this selectivity trade-off visible.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/test_nn_vs_mnn.png}
+\caption{Test-set pooled correspondence precision and mean tentative matches per pair for NN and MNN. Bars summarize all 200 pairs per method and mode.}
+\label{fig:nn-mnn}
+\end{figure}
+
+\subsection{Illumination versus viewpoint}
+The category breakdown is not uniform across methods. XFeat's pooled precision is higher on illumination than viewpoint pairs for NN (26.20\% versus 13.60\%) and MNN (50.51\% versus 30.85\%). SIFT and ORB have higher pooled precision on viewpoint pairs than on illumination pairs in both modes. Figure~\ref{fig:category} plots these category-specific pooled values; complete counts and mean per-pair values are provided in Appendix~\ref{sec:appendix}.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/test_illumination_vs_viewpoint.png}
+\caption{Pooled correspondence precision on illumination and viewpoint subsets, shown separately for NN and MNN. Each category contains 100 test pairs.}
+\label{fig:category}
+\end{figure}
+
+\subsection{Geometric verification}
+\label{sec:geometry-results}
+Every method/mode combination returned and evaluated estimates for all 200 test pairs. However, the mean of pair-level median grid errors ranges from 22.535 pixels (XFeat MNN) to 156.858 pixels (ORB NN), and the mean corner errors tell a different story in some cases. For example, XFeat MNN has a 22.535-pixel mean pair-median grid error but a 264.941-pixel mean pair-mean corner error, indicating that the central grid statistic does not summarize extreme boundary behavior. Table~\ref{tab:ransac} separates RANSAC inlier classification from ground-truth correctness, while Table~\ref{tab:geometry} reports complementary geometric errors. Figure~\ref{fig:homography} visualizes estimation rate alongside grid error.
+
+\begin{table}[tb]
+\centering
+\scriptsize
+\caption{Test-set RANSAC classification summaries. Mean inlier ratio is averaged over pairs; pooled RANSAC GT precision is the fraction of all inliers that are GT-correct; correct-match retention is the fraction of all GT-correct matches retained as inliers.}
+\label{tab:ransac}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+\textbf{Method} & \textbf{Mode} & \textbf{Total inliers} & \textbf{Mean inlier ratio} & \textbf{Pooled RANSAC GT precision} & \textbf{Correct-match retention} \\
+\midrule
+XFeat & NN  & 19,966 & 19.97\% & 87.38\% & 87.68\% \\
+XFeat & MNN & 19,558 & 39.89\% & 89.85\% & 94.05\% \\
+SIFT  & NN  & 23,216 & 23.59\% & 86.85\% & 92.10\% \\
+SIFT  & MNN & 20,880 & 46.99\% & 94.44\% & 97.41\% \\
+ORB   & NN  & 26,409 & 26.47\% & 88.86\% & 91.96\% \\
+ORB   & MNN & 18,375 & 45.09\% & 91.96\% & 96.04\% \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[tb]
+\centering
+\scriptsize
+\caption{Test-set homography estimation and geometric accuracy. Geometric error columns are means over evaluable pairs of the named per-pair statistic.}
+\label{tab:geometry}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+\textbf{Method} & \textbf{Mode} & \textbf{Estimated/evaluable} & \textbf{Mean pair-mean corner error (px)} & \textbf{Mean pair-center error (px)} & \textbf{Mean pair-median grid error (px)} & \textbf{Mean pair-P90 grid error (px)} \\
+\midrule
+XFeat & NN  & 200/200 & 59.771  & 25.140  & 37.248  & 71.487 \\
+XFeat & MNN & 200/200 & 264.941 & 17.779  & 22.535  & 86.563 \\
+SIFT  & NN  & 200/200 & 217.321 & 102.989 & 148.117 & 268.077 \\
+SIFT  & MNN & 200/200 & 139.821 & 171.700 & 91.345  & 338.421 \\
+ORB   & NN  & 200/200 & 290.973 & 95.311  & 156.858 & 327.553 \\
+ORB   & MNN & 200/200 & 173.855 & 60.886  & 67.197  & 878.733 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+The evaluator additionally records validity and possible projective-horizon behavior over a sampled 5-by-5 grid. All 5,000 grid points per method/mode were valid in this test comparison. Estimated-horizon flags occurred for 18/200 XFeat NN, 7/200 XFeat MNN, 48/200 SIFT NN, 20/200 SIFT MNN, 50/200 ORB NN, and 26/200 ORB MNN estimates. This is a sampled diagnostic, not an analytical test of the continuous image region.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/test_homography_comparison.png}
+\caption{Homography estimation rate and mean pair-level median 5-by-5 grid reprojection error on the test split. The estimated count is not itself a measure of geometric accuracy.}
+\label{fig:homography}
+\end{figure}
+
+\subsection{Descriptor storage}
+Table~\ref{tab:descriptors} separates fixed per-descriptor representation from measured mean array size across test images. The theoretical 500-feature storage is descriptor-only: it excludes keypoints, scores, model weights, Python objects, and serialization overhead. The measured mean can be lower for SIFT and ORB because some images yield fewer than 500 features. Figure~\ref{fig:descriptor-plot} visualizes the theoretical 500-descriptor values.
+
+\begin{table}[tb]
+\centering
+\small
+\caption{Descriptor representation and test-set descriptor-array storage.}
+\label{tab:descriptors}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}l l l r r r r@{}}
+\toprule
+\textbf{Method} & \textbf{Dtype} & \textbf{Dimensions} & \textbf{Bytes/descriptor} & \textbf{Theoretical bytes/500} & \textbf{Mean keypoints} & \textbf{Mean array bytes/image} \\
+\midrule
+XFeat & float32 & 64 values & 256 & 128,000 & 500.000 & 128,000.0 \\
+SIFT  & float32 & 128 values & 512 & 256,000 & 494.904 & 253,390.9 \\
+ORB   & uint8   & 32 bytes & 32 & 16,000 & 499.229 & 15,975.3 \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.78\linewidth]{figures/test_descriptor_storage.png}
+\caption{Theoretical descriptor-array storage for 500 descriptors, plotted on a logarithmic byte scale.}
+\label{fig:descriptor-plot}
+\end{figure}
+
+\subsection{Runtime}
+Table~\ref{tab:extract-runtime} reports model inference and full extraction separately for XFeat. Table~\ref{tab:match-runtime} reports CPU matching means, medians, and standard deviations across pair-level mean runtimes. Full extraction means are 17.579 ms/image for XFeat, 85.751 ms/image for SIFT, and 13.651 ms/image for ORB. The persisted test benchmark CSVs are the source of these values; they differ from earlier narrative estimates of 109.000 ms for SIFT and 13.971 ms for ORB, which are not used here. Figure~\ref{fig:extract-runtime} summarizes extraction means and variability; Figure~\ref{fig:match-runtime} summarizes matching variability.
+
+\begin{table}[tb]
+\centering
+\scriptsize
+\caption{Test extraction runtimes in milliseconds per image, shown as mean (median; sample standard deviation). Disk loading and preprocessing are excluded.}
+\label{tab:extract-runtime}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}l l r r@{}}
+\toprule
+\textbf{Method} & \textbf{Device} & \textbf{Model inference} & \textbf{Full feature extraction} \\
+\midrule
+XFeat & CUDA, RTX 3050 Laptop GPU & 17.341 (14.738; 12.660) & 17.579 (14.967; 12.670) \\
+SIFT  & CPU & N/A & 85.751 (82.951; 77.130) \\
+ORB   & CPU & N/A & 13.651 (12.494; 9.171) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[tb]
+\centering
+\scriptsize
+\caption{Test CPU matching runtimes in milliseconds per pair, shown as mean (median; sample standard deviation) across 200 per-pair means. Each per-pair mean summarizes ten timed repetitions.}
+\label{tab:match-runtime}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}l r r r r r r@{}}
+\toprule
+\textbf{Method} & \textbf{NN mean} & \textbf{NN median} & \textbf{NN SD} & \textbf{MNN mean} & \textbf{MNN median} & \textbf{MNN SD} \\
+\midrule
+XFeat & 0.724 & 0.711 & 0.060 & 1.210 & 1.194 & 0.081 \\
+SIFT  & 1.095 & 1.081 & 0.245 & 2.018 & 2.015 & 0.325 \\
+ORB   & 0.644 & 0.633 & 0.082 & 1.037 & 0.998 & 0.266 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/test_extraction_runtime.png}
+\caption{Test extraction runtime means and standard-deviation bars. XFeat model inference is also shown separately; disk reading and preprocessing are excluded. The plot annotates the CUDA/CPU execution distinction.}
+\label{fig:extract-runtime}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/test_matching_runtime.png}
+\caption{CPU matching runtime means and standard deviations across pair-level means for NN and MNN. Each pair-level mean is based on ten timed calls.}
+\label{fig:match-runtime}
+\end{figure}
+
+These are measured pipeline times, not an isolated comparison of algorithmic complexity. XFeat inference ran on the GPU; the SIFT/ORB extractors and every matching call ran on the CPU. Extraction boundaries also differ because XFeat's full extraction includes CPU transfer and NumPy conversion while the classical paths include feature-array preparation. Although the same machine and cached image features were used, the device and boundary differences prevent a hardware-independent speed claim.
+
+\subsection{Qualitative comparison}
+No per-pair qualitative match visualizations for the held-out test split are present in the saved project outputs. The test figures used here are aggregate quantitative plots, not image-pair overlays. Development XFeat diagnostic images are not substituted for test-set qualitative evidence. Accordingly, the final comparison is primarily quantitative.
+
+\subsection{Ablation Studies}
+\label{sec:ablation}
+This project does not train a model or introduce a new learned architecture, so conventional training or architecture ablations would be inappropriate. The controlled protocol-based analytical comparisons are NN versus MNN, illumination versus viewpoint, descriptor representation/storage, and the relationship between correspondence statistics and RANSAC/geometric outcomes. These comparisons vary evaluation mode or data category while keeping the implemented method and frozen settings fixed; they are comparative analyses, not training ablations.
+
+\section{Discussion \& Limitations}
+\label{sec:discussion}
+The held-out results show that ranking depends on the metric and matching mode. ORB has the highest pooled NN precision in this subset, while SIFT has the highest pooled MNN precision. MNN raises pooled precision for all methods by returning fewer reciprocal matches, but the absolute number of correct matches also falls. This illustrates why precision and correspondence yield should be discussed together.
+
+The geometric results require similar care. All pairs yielded an estimated and evaluable homography, yet mean pair-level grid and corner errors remain nonzero and vary greatly across methods and modes. Estimation success is a procedural status, not a correctness guarantee. Different geometric summaries also emphasize different regions and can rank cases differently.
+
+The descriptor-only storage calculation favors ORB's 32-byte binary descriptor, while SIFT uses the largest array per feature. These estimates omit keypoints, scores, model weights, and runtime object overhead. Actual feature counts can be below the 500 cap, especially for SIFT, so storage and matching results should be interpreted alongside keypoint counts.
+
+The dataset is a selected 50-sequence HPatches subset; it does not establish performance across all image domains or real-world capture conditions. No learning or fine-tuning was performed. The benchmark contains one extraction observation per image and ten matching repetitions per pair/mode; it does not provide repeated independent runs or confidence intervals. Hardware differs by method: CUDA inference for XFeat versus CPU extraction for SIFT/ORB, with all matching on CPU. Timing boundaries are not identical in included postprocessing.
+
+Finally, XFeat metadata does not record an immutable Torch Hub revision or weights checksum, and method metadata does not record a project source commit or manifest checksum. The current manifest and dataset checksum file support local data verification, but the missing model revision limits exact checkpoint provenance. No per-pair test visualization was saved, so qualitative comparison is not available.
+
+\section{Conclusion}
+\label{sec:conclusion}
+The project implements and evaluates pretrained XFeat, SIFT, and ORB with shared NN/MNN and homography-based analysis on a fixed HPatches subset. On the held-out test split, ORB produced the highest pooled NN precision, SIFT the highest pooled MNN precision, and ORB the most compact descriptor array, while runtime measurements remain conditioned on differing devices and timing boundaries. The results support metric-specific trade-off analysis, not a universal winner; future work could pin model provenance and repeat timing runs in a controlled, common hardware setup.
+
+\section*{Individual Contributions}
+\label{sec:contributions}
+The available repository documentation and commit history do not reliably attribute individual tasks to the three students. The editable statements below must be completed from team records; no contribution allocation is inferred here.
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Nathan Romany Fares (Student ID: 2500049):} \textit{[Complete contribution statement with the team.]}
+  \item \textbf{Abdelrahman Mohamed Mohamed (Student ID: 2500028):} \textit{[Complete contribution statement with the team.]}
+  \item \textbf{Andrew Adel Hosny (Student ID: 26000869):} \textit{[Complete contribution statement with the team.]}
+\end{itemize}
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\appendix
+\section{Additional Results}
+\label{sec:appendix}
+
+\subsection*{Per-category test-set matching results}
+Table~\ref{tab:category-details} provides the category-specific totals and both precision estimands. Each category contains 100 pairs for each mode.
+
+\begin{table}[tb]
+\centering
+\scriptsize
+\caption{Detailed test results by HPatches condition.}
+\label{tab:category-details}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+\textbf{Method} & \textbf{Category} & \textbf{Mode} & \textbf{Matches} & \textbf{Correct} & \textbf{Pooled precision} & \textbf{Mean pair precision} & \textbf{Pairs} \\
+\midrule
+XFeat & Illumination & NN  & 50,000 & 13,098 & 26.20\% & 26.20\% & 100 \\
+XFeat & Illumination & MNN & 25,036 & 12,646 & 50.51\% & 47.23\% & 100 \\
+XFeat & Viewpoint    & NN  & 50,000 & 6,799  & 13.60\% & 13.60\% & 100 \\
+XFeat & Viewpoint    & MNN & 19,578 & 6,039  & 30.85\% & 28.82\% & 100 \\
+SIFT  & Illumination & NN  & 48,820 & 10,149 & 20.79\% & 21.04\% & 100 \\
+SIFT  & Illumination & MNN & 18,906 & 9,375  & 49.59\% & 42.68\% & 100 \\
+SIFT  & Viewpoint    & NN  & 50,000 & 11,744 & 23.49\% & 23.49\% & 100 \\
+SIFT  & Viewpoint    & MNN & 19,745 & 10,870 & 55.05\% & 47.50\% & 100 \\
+ORB   & Illumination & NN  & 49,775 & 11,266 & 22.63\% & 22.67\% & 100 \\
+ORB   & Illumination & MNN & 17,869 & 8,212  & 45.96\% & 40.27\% & 100 \\
+ORB   & Viewpoint    & NN  & 50,000 & 14,253 & 28.51\% & 28.51\% & 100 \\
+ORB   & Viewpoint    & MNN & 18,020 & 9,381  & 52.06\% & 46.01\% & 100 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection*{Reproducibility and validation record}
+The saved validation report records 77 of 77 checks passed for the unified test comparison. The persisted test outputs contain 240 unique extraction-image records per method, 200 evaluation pairs with one NN and one MNN record each, and 200 benchmark pair records per method and matching mode. No experiment was run while preparing these reports.
+
+The recorded environment was Windows 11, Python 3.15.2, PyTorch 2.15.0+cu132, OpenCV 5.1.0, NumPy 2.5.5, and CUDA 13.2. CPU metadata identifies an Intel64 Family 6, Model 141, Stepping 1 processor (GenuineIntel; AMD64); the GPU metadata is NVIDIA GeForce RTX 3050 Laptop GPU. Runtime results should be retained with these environment and execution-device labels.
+
+\end{document}
