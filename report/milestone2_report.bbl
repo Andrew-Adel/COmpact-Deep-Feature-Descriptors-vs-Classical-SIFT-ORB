@@ -1,0 +1,32 @@
+\begin{thebibliography}{4}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Balntas et~al.(2017)Balntas, Lenc, Vedaldi, and Mikolajczyk]{Balntas2017HPatches}
+Vassileios Balntas, Karel Lenc, Andrea Vedaldi, and Krystian Mikolajczyk.
+\newblock {HPatches}: A benchmark and evaluation of handcrafted and learned local descriptors.
+\newblock In \emph{2017 IEEE Conference on Computer Vision and Pattern Recognition (CVPR)}, pages 3852--3861, 2017.
+\newblock \doi{10.1109/CVPR.2017.410}.
+
+\bibitem[Lowe(2004)]{Lowe2004SIFT}
+David~G. Lowe.
+\newblock Distinctive image features from scale-invariant keypoints.
+\newblock \emph{International Journal of Computer Vision}, 60\penalty0 (2):\penalty0 91--110, 2004.
+\newblock \doi{10.1023/B:VISI.0000029664.99615.94}.
+
+\bibitem[Rublee et~al.(2011)Rublee, Rabaud, Konolige, and Bradski]{Rublee2011ORB}
+Ethan Rublee, Vincent Rabaud, Kurt Konolige, and Gary Bradski.
+\newblock {ORB}: An efficient alternative to {SIFT} or {SURF}.
+\newblock In \emph{2011 International Conference on Computer Vision}, pages 2564--2571, 2011.
+\newblock \doi{10.1109/ICCV.2011.6126544}.
+
+\bibitem[Potje et~al.(2024)Potje, Cadar, de~Melo~Ara{\'u}jo, Martins, and Nascimento]{Potje2024XFeat}
+Guilherme Potje, Felipe Cadar, Andr{\'e} de~Melo~Ara{\'u}jo, Renato Martins, and Erickson~R. Nascimento.
+\newblock {XFeat}: Accelerated features for lightweight image matching.
+\newblock In \emph{2024 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, pages 2682--2691, 2024.
+\newblock \doi{10.1109/CVPR52733.2024.00259}.
+
+\end{thebibliography}
