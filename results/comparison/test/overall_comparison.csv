@@ -1,0 +1,7 @@
+split,method,method_id,matching_method,num_pairs,total_matches,total_correct,pooled_precision,mean_pair_precision,mean_matches_per_pair,homography_estimated_count,homography_estimation_rate,homography_evaluable_count,homography_evaluation_rate,descriptor_dtype,descriptor_dimension,bytes_per_descriptor
+test,XFeat,xfeat,NN,200,100000,19897,0.19897,0.19896999999999998,500.0,200,1.0,200,1.0,float32,64,256
+test,XFeat,xfeat,MNN,200,44614,18685,0.4188147218361949,0.3802332090637737,223.07,200,1.0,200,1.0,float32,64,256
+test,SIFT,sift,NN,200,98820,21893,0.22154422181744587,0.22264878787878786,494.1,200,1.0,200,1.0,float32,128,512
+test,SIFT,sift,MNN,200,38651,20245,0.5237898113890973,0.45090397500019863,193.255,200,1.0,200,1.0,float32,128,512
+test,ORB,orb,NN,200,99775,25519,0.2557654723127036,0.25585758241758244,498.875,200,1.0,200,1.0,uint8,32,32
+test,ORB,orb,MNN,200,35889,17593,0.490205912675193,0.43142090063781047,179.445,200,1.0,200,1.0,uint8,32,32

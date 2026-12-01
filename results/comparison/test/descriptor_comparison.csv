@@ -1,0 +1,4 @@
+method,method_id,descriptor_type,descriptor_dtype,descriptor_length,descriptor_length_unit,descriptor_bits,bytes_per_descriptor,theoretical_storage_500_keypoints_bytes,relative_storage_savings_vs_xfeat_percent,test_images,keypoints_min,keypoints_mean,keypoints_max,mean_actual_descriptor_storage_bytes,storage_scope
+XFeat,xfeat,float,float32,64,float values,2048,256,128000,0.0,240,500,500.0,500,128000.0,"descriptor array only; excludes keypoints, scores, model weights, serialization, and metadata"
+SIFT,sift,float,float32,128,float values,4096,512,256000,-100.0,240,264,494.90416666666664,500,253390.93333333332,"descriptor array only; excludes keypoints, scores, model weights, serialization, and metadata"
+ORB,orb,binary,uint8,32,bytes,256,32,16000,87.5,240,366,499.2291666666667,500,15975.333333333334,"descriptor array only; excludes keypoints, scores, model weights, serialization, and metadata"

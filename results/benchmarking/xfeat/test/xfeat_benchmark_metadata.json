@@ -1,0 +1,44 @@
+{
+  "timestamp_utc": "2026-11-30T23:43:00.547028+00:00",
+  "python_version": "3.15.2",
+  "python_executable": "D:\\ENGASU\\Master\\Image\\Project\\Milestone_2\\Code\\COmpact-Deep-Feature-Descriptors-vs-Classical-SIFT-ORB\\.venv\\Scripts\\python.exe",
+  "pytorch_version": "2.15.0+cu132",
+  "opencv_version": "5.1.0",
+  "numpy_version": "2.5.5",
+  "cpu_processor": "Intel64 Family 6 Model 141 Stepping 1, GenuineIntel",
+  "cpu_machine": "AMD64",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "gpu_model": "NVIDIA GeForce RTX 3050 Laptop GPU",
+  "cuda_available": true,
+  "cuda_version": "13.2",
+  "execution_device": "cuda",
+  "xfeat_keypoint_limit": 500,
+  "warmup_image_count": 5,
+  "warmup_matching_runs_per_method": 2,
+  "matching_repetition_count": 10,
+  "timing_methodology": {
+    "disk_loading": "cv2.imread timing excluded from feature extraction",
+    "preprocessing": "BGR-to-RGB conversion, float32 conversion, tensor creation, and device transfer timed separately",
+    "model_inference": "Only XFeat detectAndCompute; CUDA synchronized immediately before and after inference",
+    "feature_extraction": "One XFeat inference plus keypoint, descriptor, and score GPU-to-CPU transfer and NumPy conversion; disk loading and preprocessing excluded",
+    "matching": "Existing match_features NN/MNN calls timed on CPU with perf_counter",
+    "extraction_sampling": "Each unique test image extracted once after warm-up",
+    "device_selection": "The upstream XFeat implementation selects CUDA when available; the actual model device is recorded in execution_device"
+  },
+  "dataset_split": "test",
+  "dataset_counts": {
+    "sequence_count": 40,
+    "image_count": 240,
+    "pair_count": 200,
+    "illumination_pair_count": 100,
+    "viewpoint_pair_count": 100
+  },
+  "matching_methods": [
+    "nn",
+    "mnn"
+  ],
+  "descriptor_distance_metric": "L2",
+  "output_directory": "D:\\ENGASU\\Master\\Image\\Project\\Milestone_2\\Code\\COmpact-Deep-Feature-Descriptors-vs-Classical-SIFT-ORB\\results\\benchmarking\\xfeat\\test",
+  "illumination_pair_count": 100,
+  "viewpoint_pair_count": 100
+}

@@ -1,0 +1,903 @@
+{
+  "split": "test",
+  "expected": {
+    "sequences": 40,
+    "illumination_sequences": 20,
+    "viewpoint_sequences": 20,
+    "images": 240,
+    "pairs": 200,
+    "illumination_pairs": 100,
+    "viewpoint_pairs": 100
+  },
+  "checks": [
+    {
+      "name": "test manifest composition",
+      "expected": {
+        "sequences": 40,
+        "illumination_sequences": 20,
+        "viewpoint_sequences": 20,
+        "images": 240,
+        "pairs": 200,
+        "illumination_pairs": 100,
+        "viewpoint_pairs": 100
+      },
+      "actual": {
+        "sequences": 40,
+        "illumination_sequences": 20,
+        "viewpoint_sequences": 20,
+        "images": 240,
+        "pairs": 200,
+        "illumination_pairs": 100,
+        "viewpoint_pairs": 100
+      },
+      "status": "passed"
+    },
+    {
+      "name": "xfeat evaluation record count",
+      "expected": 400,
+      "actual": 400,
+      "status": "passed"
+    },
+    {
+      "name": "xfeat evaluation pair/mode identities",
+      "expected": 400,
+      "actual": 400,
+      "status": "passed",
+      "details": "unique pairs=200, duplicate records=0"
+    },
+    {
+      "name": "xfeat evaluation NN/MNN counts",
+      "expected": {
+        "nn": 200,
+        "mnn": 200
+      },
+      "actual": {
+        "nn": 200,
+        "mnn": 200
+      },
+      "status": "passed"
+    },
+    {
+      "name": "xfeat evaluation category consistency",
+      "expected": 0,
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "xfeat evaluation summary rows",
+      "expected": 6,
+      "actual": 6,
+      "status": "passed"
+    },
+    {
+      "name": "xfeat evaluation numeric fields",
+      "expected": "finite counts/metrics; geometric blanks only when not evaluable",
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "xfeat evaluation metadata split",
+      "expected": "test",
+      "actual": "test",
+      "status": "passed"
+    },
+    {
+      "name": "xfeat evaluation metadata counts",
+      "expected": {
+        "sequences": 40,
+        "images": 240,
+        "pairs": 200,
+        "illumination_pairs": 100,
+        "viewpoint_pairs": 100
+      },
+      "actual": {
+        "sequences": 40,
+        "images": 240,
+        "pairs": 200,
+        "illumination_pairs": 100,
+        "viewpoint_pairs": 100
+      },
+      "status": "passed"
+    },
+    {
+      "name": "xfeat evaluation descriptor metric",
+      "expected": "L2",
+      "actual": "L2",
+      "status": "passed"
+    },
+    {
+      "name": "xfeat evaluation matching methods",
+      "expected": [
+        "nn",
+        "mnn"
+      ],
+      "actual": [
+        "nn",
+        "mnn"
+      ],
+      "status": "passed"
+    },
+    {
+      "name": "xfeat evaluation geometry parameters",
+      "expected": {
+        "gt_threshold": 3.0,
+        "ransac_threshold": 3.0,
+        "max_iterations": 2000,
+        "confidence": 0.999,
+        "seed": 42
+      },
+      "actual": {
+        "gt_threshold": 3.0,
+        "gt_operator": "<",
+        "ransac_method": "cv2.RANSAC",
+        "ransac_threshold": 3.0,
+        "max_iterations": 2000,
+        "confidence": 0.999,
+        "seed": 42
+      },
+      "status": "passed"
+    },
+    {
+      "name": "XFeat test evaluation model/device",
+      "expected": {
+        "top_k": 500,
+        "device": "cuda"
+      },
+      "actual": {
+        "top_k": 500,
+        "device": "cuda"
+      },
+      "status": "passed"
+    },
+    {
+      "name": "xfeat benchmark extraction image records",
+      "expected": {
+        "rows": 240,
+        "unique_images": 240,
+        "manifest_diff": 0
+      },
+      "actual": {
+        "rows": 240,
+        "unique_images": 240,
+        "manifest_diff": 0
+      },
+      "status": "passed",
+      "details": "image metadata category/sequence mismatches=0"
+    },
+    {
+      "name": "xfeat benchmark descriptor records",
+      "expected": "dimensions/dtypes/storage match implementation and actual row counts",
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "xfeat benchmark extraction runtimes",
+      "expected": "finite and positive",
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "xfeat benchmark matching records",
+      "expected": {
+        "records": 400,
+        "per_method": {
+          "nn": 200,
+          "mnn": 200
+        }
+      },
+      "actual": {
+        "records": 400,
+        "per_method": {
+          "nn": 200,
+          "mnn": 200
+        }
+      },
+      "status": "passed"
+    },
+    {
+      "name": "xfeat benchmark summary row counts",
+      "expected": {
+        "extraction": 3,
+        "matching": 6
+      },
+      "actual": {
+        "extraction": 3,
+        "matching": 6
+      },
+      "status": "passed"
+    },
+    {
+      "name": "xfeat benchmark metadata split/counts",
+      "expected": {
+        "split": "test",
+        "sequence_count": 40,
+        "image_count": 240,
+        "pair_count": 200,
+        "illumination_pair_count": 100,
+        "viewpoint_pair_count": 100
+      },
+      "actual": {
+        "split": "test",
+        "sequence_count": 40,
+        "image_count": 240,
+        "pair_count": 200,
+        "illumination_pair_count": 100,
+        "viewpoint_pair_count": 100
+      },
+      "status": "passed"
+    },
+    {
+      "name": "xfeat benchmark timing/matching metadata",
+      "expected": {
+        "warmup_images": 5,
+        "match_warmups_per_method": 2,
+        "repetitions_per_pair": 10,
+        "metric": "L2",
+        "execution_device": "cuda"
+      },
+      "actual": {
+        "warmup_images": 5,
+        "match_warmups_per_method": 2,
+        "repetitions_per_pair": 10,
+        "metric": "L2",
+        "execution_device": "cuda"
+      },
+      "status": "passed"
+    },
+    {
+      "name": "xfeat benchmark summary calculations",
+      "expected": "summary statistics match detailed extraction/per-pair records",
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "sift evaluation record count",
+      "expected": 400,
+      "actual": 400,
+      "status": "passed"
+    },
+    {
+      "name": "sift evaluation pair/mode identities",
+      "expected": 400,
+      "actual": 400,
+      "status": "passed",
+      "details": "unique pairs=200, duplicate records=0"
+    },
+    {
+      "name": "sift evaluation NN/MNN counts",
+      "expected": {
+        "nn": 200,
+        "mnn": 200
+      },
+      "actual": {
+        "nn": 200,
+        "mnn": 200
+      },
+      "status": "passed"
+    },
+    {
+      "name": "sift evaluation category consistency",
+      "expected": 0,
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "sift evaluation summary rows",
+      "expected": 6,
+      "actual": 6,
+      "status": "passed"
+    },
+    {
+      "name": "sift evaluation numeric fields",
+      "expected": "finite counts/metrics; geometric blanks only when not evaluable",
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "sift evaluation metadata split",
+      "expected": "test",
+      "actual": "test",
+      "status": "passed"
+    },
+    {
+      "name": "sift evaluation metadata counts",
+      "expected": {
+        "sequences": 40,
+        "images": 240,
+        "pairs": 200,
+        "illumination_pairs": 100,
+        "viewpoint_pairs": 100
+      },
+      "actual": {
+        "sequences": 40,
+        "images": 240,
+        "pairs": 200,
+        "illumination_pairs": 100,
+        "viewpoint_pairs": 100
+      },
+      "status": "passed"
+    },
+    {
+      "name": "sift evaluation descriptor metric",
+      "expected": "L2",
+      "actual": "L2",
+      "status": "passed"
+    },
+    {
+      "name": "sift evaluation matching methods",
+      "expected": [
+        "nn",
+        "mnn"
+      ],
+      "actual": [
+        "nn",
+        "mnn"
+      ],
+      "status": "passed"
+    },
+    {
+      "name": "sift evaluation geometry parameters",
+      "expected": {
+        "gt_threshold": 3.0,
+        "ransac_threshold": 3.0,
+        "max_iterations": 2000,
+        "confidence": 0.999,
+        "seed": 42
+      },
+      "actual": {
+        "gt_threshold": 3.0,
+        "gt_operator": "<",
+        "ransac_method": "cv2.RANSAC",
+        "ransac_threshold": 3.0,
+        "max_iterations": 2000,
+        "confidence": 0.999,
+        "seed": 42
+      },
+      "status": "passed"
+    },
+    {
+      "name": "sift evaluation descriptor metadata",
+      "expected": {
+        "dimension": 128,
+        "dtype": "float32",
+        "device": "cpu"
+      },
+      "actual": {
+        "dimension": 128,
+        "dtype": "float32",
+        "device": "cpu"
+      },
+      "status": "passed"
+    },
+    {
+      "name": "sift benchmark extraction image records",
+      "expected": {
+        "rows": 240,
+        "unique_images": 240,
+        "manifest_diff": 0
+      },
+      "actual": {
+        "rows": 240,
+        "unique_images": 240,
+        "manifest_diff": 0
+      },
+      "status": "passed",
+      "details": "image metadata category/sequence mismatches=0"
+    },
+    {
+      "name": "sift benchmark descriptor records",
+      "expected": "dimensions/dtypes/storage match implementation and actual row counts",
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "sift benchmark extraction runtimes",
+      "expected": "finite and positive",
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "sift benchmark matching records",
+      "expected": {
+        "records": 400,
+        "per_method": {
+          "nn": 200,
+          "mnn": 200
+        }
+      },
+      "actual": {
+        "records": 400,
+        "per_method": {
+          "nn": 200,
+          "mnn": 200
+        }
+      },
+      "status": "passed"
+    },
+    {
+      "name": "sift benchmark summary row counts",
+      "expected": {
+        "extraction": 3,
+        "matching": 6
+      },
+      "actual": {
+        "extraction": 3,
+        "matching": 6
+      },
+      "status": "passed"
+    },
+    {
+      "name": "sift benchmark metadata split/counts",
+      "expected": {
+        "split": "test",
+        "sequence_count": 40,
+        "image_count": 240,
+        "pair_count": 200,
+        "illumination_pair_count": 100,
+        "viewpoint_pair_count": 100
+      },
+      "actual": {
+        "split": "test",
+        "sequence_count": 40,
+        "image_count": 240,
+        "pair_count": 200,
+        "illumination_pair_count": 100,
+        "viewpoint_pair_count": 100
+      },
+      "status": "passed"
+    },
+    {
+      "name": "sift benchmark timing/matching metadata",
+      "expected": {
+        "warmup_images": 5,
+        "match_warmups_per_method": 2,
+        "repetitions_per_pair": 10,
+        "metric": "L2",
+        "execution_device": "cpu"
+      },
+      "actual": {
+        "warmup_images": 5,
+        "match_warmups_per_method": 2,
+        "repetitions_per_pair": 10,
+        "metric": "L2",
+        "execution_device": "cpu"
+      },
+      "status": "passed"
+    },
+    {
+      "name": "sift benchmark summary calculations",
+      "expected": "summary statistics match detailed extraction/per-pair records",
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "orb evaluation record count",
+      "expected": 400,
+      "actual": 400,
+      "status": "passed"
+    },
+    {
+      "name": "orb evaluation pair/mode identities",
+      "expected": 400,
+      "actual": 400,
+      "status": "passed",
+      "details": "unique pairs=200, duplicate records=0"
+    },
+    {
+      "name": "orb evaluation NN/MNN counts",
+      "expected": {
+        "nn": 200,
+        "mnn": 200
+      },
+      "actual": {
+        "nn": 200,
+        "mnn": 200
+      },
+      "status": "passed"
+    },
+    {
+      "name": "orb evaluation category consistency",
+      "expected": 0,
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "orb evaluation summary rows",
+      "expected": 6,
+      "actual": 6,
+      "status": "passed"
+    },
+    {
+      "name": "orb evaluation numeric fields",
+      "expected": "finite counts/metrics; geometric blanks only when not evaluable",
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "orb evaluation metadata split",
+      "expected": "test",
+      "actual": "test",
+      "status": "passed"
+    },
+    {
+      "name": "orb evaluation metadata counts",
+      "expected": {
+        "sequences": 40,
+        "images": 240,
+        "pairs": 200,
+        "illumination_pairs": 100,
+        "viewpoint_pairs": 100
+      },
+      "actual": {
+        "sequences": 40,
+        "images": 240,
+        "pairs": 200,
+        "illumination_pairs": 100,
+        "viewpoint_pairs": 100
+      },
+      "status": "passed"
+    },
+    {
+      "name": "orb evaluation descriptor metric",
+      "expected": "Hamming",
+      "actual": "Hamming",
+      "status": "passed"
+    },
+    {
+      "name": "orb evaluation matching methods",
+      "expected": [
+        "nn",
+        "mnn"
+      ],
+      "actual": [
+        "nn",
+        "mnn"
+      ],
+      "status": "passed"
+    },
+    {
+      "name": "orb evaluation geometry parameters",
+      "expected": {
+        "gt_threshold": 3.0,
+        "ransac_threshold": 3.0,
+        "max_iterations": 2000,
+        "confidence": 0.999,
+        "seed": 42
+      },
+      "actual": {
+        "gt_threshold": 3.0,
+        "gt_operator": "<",
+        "ransac_method": "cv2.RANSAC",
+        "ransac_threshold": 3.0,
+        "max_iterations": 2000,
+        "confidence": 0.999,
+        "seed": 42
+      },
+      "status": "passed"
+    },
+    {
+      "name": "orb evaluation descriptor metadata",
+      "expected": {
+        "dimension": 32,
+        "dtype": "uint8",
+        "device": "cpu"
+      },
+      "actual": {
+        "dimension": 32,
+        "dtype": "uint8",
+        "device": "cpu"
+      },
+      "status": "passed"
+    },
+    {
+      "name": "orb benchmark extraction image records",
+      "expected": {
+        "rows": 240,
+        "unique_images": 240,
+        "manifest_diff": 0
+      },
+      "actual": {
+        "rows": 240,
+        "unique_images": 240,
+        "manifest_diff": 0
+      },
+      "status": "passed",
+      "details": "image metadata category/sequence mismatches=0"
+    },
+    {
+      "name": "orb benchmark descriptor records",
+      "expected": "dimensions/dtypes/storage match implementation and actual row counts",
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "orb benchmark extraction runtimes",
+      "expected": "finite and positive",
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "orb benchmark matching records",
+      "expected": {
+        "records": 400,
+        "per_method": {
+          "nn": 200,
+          "mnn": 200
+        }
+      },
+      "actual": {
+        "records": 400,
+        "per_method": {
+          "nn": 200,
+          "mnn": 200
+        }
+      },
+      "status": "passed"
+    },
+    {
+      "name": "orb benchmark summary row counts",
+      "expected": {
+        "extraction": 3,
+        "matching": 6
+      },
+      "actual": {
+        "extraction": 3,
+        "matching": 6
+      },
+      "status": "passed"
+    },
+    {
+      "name": "orb benchmark metadata split/counts",
+      "expected": {
+        "split": "test",
+        "sequence_count": 40,
+        "image_count": 240,
+        "pair_count": 200,
+        "illumination_pair_count": 100,
+        "viewpoint_pair_count": 100
+      },
+      "actual": {
+        "split": "test",
+        "sequence_count": 40,
+        "image_count": 240,
+        "pair_count": 200,
+        "illumination_pair_count": 100,
+        "viewpoint_pair_count": 100
+      },
+      "status": "passed"
+    },
+    {
+      "name": "orb benchmark timing/matching metadata",
+      "expected": {
+        "warmup_images": 5,
+        "match_warmups_per_method": 2,
+        "repetitions_per_pair": 10,
+        "metric": "Hamming",
+        "execution_device": "cpu"
+      },
+      "actual": {
+        "warmup_images": 5,
+        "match_warmups_per_method": 2,
+        "repetitions_per_pair": 10,
+        "metric": "Hamming",
+        "execution_device": "cpu"
+      },
+      "status": "passed"
+    },
+    {
+      "name": "orb benchmark summary calculations",
+      "expected": "summary statistics match detailed extraction/per-pair records",
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "sift evaluation identities match XFeat",
+      "expected": 200,
+      "actual": 200,
+      "status": "passed"
+    },
+    {
+      "name": "sift extraction image identities match XFeat",
+      "expected": 240,
+      "actual": 240,
+      "status": "passed"
+    },
+    {
+      "name": "orb evaluation identities match XFeat",
+      "expected": 200,
+      "actual": 200,
+      "status": "passed"
+    },
+    {
+      "name": "orb extraction image identities match XFeat",
+      "expected": 240,
+      "actual": 240,
+      "status": "passed"
+    },
+    {
+      "name": "xfeat evaluation summary calculations",
+      "expected": "counts, pooled precision, and mean per-pair precision match details",
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "sift evaluation summary calculations",
+      "expected": "counts, pooled precision, and mean per-pair precision match details",
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "orb evaluation summary calculations",
+      "expected": "counts, pooled precision, and mean per-pair precision match details",
+      "actual": 0,
+      "status": "passed"
+    },
+    {
+      "name": "generated overall_comparison.csv row count",
+      "expected": 6,
+      "actual": 6,
+      "status": "passed"
+    },
+    {
+      "name": "generated matching_comparison.csv row count",
+      "expected": 18,
+      "actual": 18,
+      "status": "passed"
+    },
+    {
+      "name": "generated category_comparison.csv row count",
+      "expected": 12,
+      "actual": 12,
+      "status": "passed"
+    },
+    {
+      "name": "generated geometric_comparison.csv row count",
+      "expected": 18,
+      "actual": 18,
+      "status": "passed"
+    },
+    {
+      "name": "generated runtime_comparison.csv row count",
+      "expected": 18,
+      "actual": 18,
+      "status": "passed"
+    },
+    {
+      "name": "generated descriptor_comparison.csv row count",
+      "expected": 3,
+      "actual": 3,
+      "status": "passed"
+    },
+    {
+      "name": "generated PNG figures",
+      "expected": [
+        "descriptor_storage.png",
+        "extraction_runtime.png",
+        "homography_comparison.png",
+        "illumination_vs_viewpoint.png",
+        "matching_precision.png",
+        "matching_runtime.png",
+        "nn_vs_mnn.png"
+      ],
+      "actual": [
+        "descriptor_storage.png",
+        "extraction_runtime.png",
+        "homography_comparison.png",
+        "illumination_vs_viewpoint.png",
+        "matching_precision.png",
+        "matching_runtime.png",
+        "nn_vs_mnn.png"
+      ],
+      "status": "passed"
+    },
+    {
+      "name": "generated analysis_report.md",
+      "expected": "non-empty file",
+      "actual": 13372,
+      "status": "passed"
+    },
+    {
+      "name": "generated validation_report.json",
+      "expected": "non-empty file",
+      "actual": 21674,
+      "status": "passed"
+    }
+  ],
+  "errors": [],
+  "warnings": [
+    "XFeat checkpoint provenance is not pinned in metadata (no model revision or weights checksum).",
+    "Method metadata does not record a project source commit or dataset manifest checksum."
+  ],
+  "methods": {
+    "xfeat": {
+      "evaluation_geometry_missing_by_field": {},
+      "mean_descriptor_distance_missing_on_empty_pairs": 0,
+      "evaluation_records": 400,
+      "evaluation_unique_pairs": 200,
+      "evaluation_modes": {
+        "nn": 200,
+        "mnn": 200
+      },
+      "extraction_records": 240,
+      "unique_images": 240,
+      "matching_records": 400,
+      "matching_modes": {
+        "nn": 200,
+        "mnn": 200
+      },
+      "descriptor_dimension": 64,
+      "descriptor_dtype": "float32",
+      "descriptor_metric": "L2"
+    },
+    "sift": {
+      "evaluation_geometry_missing_by_field": {},
+      "mean_descriptor_distance_missing_on_empty_pairs": 0,
+      "evaluation_records": 400,
+      "evaluation_unique_pairs": 200,
+      "evaluation_modes": {
+        "nn": 200,
+        "mnn": 200
+      },
+      "extraction_records": 240,
+      "unique_images": 240,
+      "matching_records": 400,
+      "matching_modes": {
+        "nn": 200,
+        "mnn": 200
+      },
+      "descriptor_dimension": 128,
+      "descriptor_dtype": "float32",
+      "descriptor_metric": "L2"
+    },
+    "orb": {
+      "evaluation_geometry_missing_by_field": {},
+      "mean_descriptor_distance_missing_on_empty_pairs": 0,
+      "evaluation_records": 400,
+      "evaluation_unique_pairs": 200,
+      "evaluation_modes": {
+        "nn": 200,
+        "mnn": 200
+      },
+      "extraction_records": 240,
+      "unique_images": 240,
+      "matching_records": 400,
+      "matching_modes": {
+        "nn": 200,
+        "mnn": 200
+      },
+      "descriptor_dimension": 32,
+      "descriptor_dtype": "uint8",
+      "descriptor_metric": "Hamming"
+    }
+  },
+  "status": "passed",
+  "input_scope": "persisted test-split results only; no experiments run",
+  "output_directory": "results/comparison/test",
+  "input_files": [
+    "data/hpatches/manifest.csv",
+    "results/xfeat/test/matching_results.csv",
+    "results/xfeat/test/summary.csv",
+    "results/xfeat/test/metadata.json",
+    "results/sift/test/matching_results.csv",
+    "results/sift/test/summary.csv",
+    "results/sift/test/metadata.json",
+    "results/orb/test/matching_results.csv",
+    "results/orb/test/summary.csv",
+    "results/orb/test/metadata.json",
+    "results/benchmarking/xfeat/test/xfeat_extraction_per_image.csv",
+    "results/benchmarking/xfeat/test/xfeat_extraction_summary.csv",
+    "results/benchmarking/xfeat/test/xfeat_matching_per_pair.csv",
+    "results/benchmarking/xfeat/test/xfeat_matching_summary.csv",
+    "results/benchmarking/xfeat/test/xfeat_benchmark_metadata.json",
+    "results/benchmarking/sift/test/sift_extraction_per_image.csv",
+    "results/benchmarking/sift/test/sift_extraction_summary.csv",
+    "results/benchmarking/sift/test/sift_matching_per_pair.csv",
+    "results/benchmarking/sift/test/sift_matching_summary.csv",
+    "results/benchmarking/sift/test/sift_benchmark_metadata.json",
+    "results/benchmarking/orb/test/orb_extraction_per_image.csv",
+    "results/benchmarking/orb/test/orb_extraction_summary.csv",
+    "results/benchmarking/orb/test/orb_matching_per_pair.csv",
+    "results/benchmarking/orb/test/orb_matching_summary.csv",
+    "results/benchmarking/orb/test/orb_benchmark_metadata.json"
+  ]
+}

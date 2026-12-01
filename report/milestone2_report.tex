@@ -1,0 +1,165 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[round]{natbib}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, linkcolor=blue!50!black, citecolor=blue!50!black, urlcolor=blue!50!black}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{subcaption}
+
+\title{\LARGE Progress Report\\[4pt]
+\large Compact Deep Feature Descriptors vs. Classical SIFT/ORB}
+\author{
+  Nathan Romany Fares\\\small Student ID: 2500049
+  \and
+  Abdelrahman Mohamed Mohamed\\\small Student ID: 2500028
+  \and
+  Andrew Adel Hosny\\\small Student ID: 26000869
+}
+\date{Milestone 2 --- \textit{[Submission date to be completed]}\\
+CSE681 (PG2024) --- Advanced Digital Image and Video Processing}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This progress report describes the development-stage implementation of a controlled comparison between a pretrained learned local-feature method and classical SIFT and ORB. The repository contains extraction, NN/MNN matching, homography-based correspondence evaluation, and benchmark outputs for the 10-sequence HPatches development split. No model was trained or fine-tuned. On the 50 development pairs, MNN increased pooled correspondence precision over NN for all three methods; for XFeat it rose from 23.46\% to 48.87\%, while the mean per-pair precision was 44.73\% under MNN. All 50 development pairs produced an estimated and evaluable homography, but the grid-error results show that estimation alone does not establish geometric accuracy. The report uses development data only and records the progress-stage results as preliminary rather than presenting held-out test findings.
+\end{abstract}
+
+\section{Recap}
+\label{sec:recap}
+Local features support image matching by providing repeatable point locations and descriptors that can be compared across views. Their reliability matters to downstream geometric tasks such as image registration, panorama construction, and visual localization. Illumination changes alter local appearance, while viewpoint changes can introduce substantial perspective and scale variation.
+
+This project compares pretrained XFeat, a learned local-feature method, with the handcrafted SIFT and ORB baselines. HPatches provides image sequences with illumination or viewpoint changes and reference-to-target homographies, enabling correspondence correctness and geometric estimation to be evaluated under a shared protocol \citep{Balntas2017HPatches}. The project objective is to compare matching quality, robustness across these conditions, descriptor-array storage, and measured computational cost. This report is a retrospective progress-stage account based on development artifacts; its preliminary results use the development split only.
+
+\section{Implementation Status}
+\label{sec:status}
+The current implementation has a common feature representation containing keypoint coordinates, descriptors, and scores. The methods share the development manifest, pair identities, NN/MNN matching modes, ground-truth homography evaluation, and RANSAC-based geometric assessment. Extraction results are cached by unique image before pairwise matching.
+
+\subsection{Baseline Reproduction}
+OpenCV SIFT and ORB have working development extraction, matching, evaluation, and benchmark paths. SIFT uses 128-dimensional float32 descriptors and L2 distance; ORB uses 32-byte uint8 descriptors and Hamming distance. These are project baselines, not numerical reproductions of published benchmark results. Published results use different data selections and evaluation details, so no direct reproduction claim is made \citep{Lowe2004SIFT,Rublee2011ORB}.
+
+\subsection{Your Method}
+XFeat is loaded from the pretrained \texttt{verlab/accelerated\_features} Torch Hub entry point and used in evaluation mode for inference only. The project performs no training or fine-tuning. The extractor returns up to 500 keypoints, 64-dimensional float32 descriptors, and scores. CUDA is selected when available; the recorded development run used an NVIDIA GeForce RTX 3050 Laptop GPU. The XFeat paper is context for the method, not a claim that this project reproduces its paper experiments \citep{Potje2024XFeat}.
+
+All three methods support NN and MNN matching without a ratio test. The shared matcher preserves descriptor dtypes and selects L2 for float32 XFeat/SIFT descriptors and Hamming for uint8 ORB descriptors. Empty descriptor sets are handled by returning no matches. Each reference keypoint is projected through the HPatches homography; a match is labelled correct only when its target reprojection error is strictly below 3 pixels. Homographies are estimated from correspondences with OpenCV RANSAC using the frozen 3-pixel threshold, 2,000-iteration limit, 0.999 confidence, and RNG seed 42.
+
+\section{Preliminary Results}
+\label{sec:results}
+The development split contains 10 sequences (5 illumination and 5 viewpoint), 60 unique images, and 50 reference-to-target pairs (25 per category). Table~\ref{tab:prelim} reports the persisted development evaluation summaries. Pooled precision is total GT-correct matches divided by total tentative matches. Mean per-pair precision is the unweighted average of the pair-level precision values; the two statistics are not interchangeable. The geometric column is the mean across pairs of each pair's median 5-by-5 grid reprojection error, in pixels.
+
+\begin{table}[tb]
+\centering
+\scriptsize
+\caption{Development-set preliminary matching and geometric results. Each row covers 50 pairs.}
+\label{tab:prelim}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llrrrrrrr@{}}
+\toprule
+\textbf{Method} & \textbf{Mode} & \textbf{Pairs} & \textbf{Matches} & \textbf{GT-correct} & \textbf{Pooled precision} & \textbf{Mean pair precision} & \textbf{Homographies} & \textbf{Mean pair-median grid error (px)} \\
+\midrule
+XFeat & NN  & 50 & 25,000 & 5,866 & 23.46\% & 23.46\% & 50/50 & 39.26 \\
+XFeat & MNN & 50 & 11,374 & 5,559 & 48.87\% & 44.73\% & 50/50 & 3.22 \\
+SIFT  & NN  & 50 & 25,000 & 6,116 & 24.46\% & 24.46\% & 50/50 & 216.14 \\
+SIFT  & MNN & 50 & 9,791 & 5,566 & 56.85\% & 45.14\% & 50/50 & 164.60 \\
+ORB   & NN  & 50 & 25,000 & 6,635 & 26.54\% & 26.54\% & 50/50 & 250.43 \\
+ORB   & MNN & 50 & 9,453 & 4,923 & 52.08\% & 39.97\% & 50/50 & 213.50 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+MNN is more selective: it returns fewer tentative matches than NN and has higher pooled precision for each method on this development subset. The increase is 25.41 percentage points for XFeat, 32.38 points for SIFT, and 25.54 points for ORB. MNN does not maximize the absolute number of correct matches: for example, ORB has 6,635 NN-correct correspondences and 4,923 MNN-correct correspondences. All six method/mode summaries report 50 estimated and evaluable homographies, but the grid-error values differ substantially. A returned homography is therefore not treated as evidence of accurate image-wide geometry.
+
+Table~\ref{tab:runtime-dev} summarizes the development benchmark. Extraction values are per image; matching values are per pair and summarize the mean of ten timed calls for each pair. The reported standard deviations are across image observations or pair-level means, as applicable. Descriptor storage is the NumPy descriptor-array size only.
+
+\begin{table}[tb]
+\centering
+\scriptsize
+\caption{Development benchmark: mean runtime (standard deviation), execution device, and descriptor-array footprint.}
+\label{tab:runtime-dev}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}l l r r r r r r@{}}
+\toprule
+\textbf{Method} & \textbf{Extraction device} & \textbf{Inference (ms/image)} & \textbf{Extraction (ms/image)} & \textbf{NN (ms/pair)} & \textbf{MNN (ms/pair)} & \textbf{Bytes/descriptor} & \textbf{Mean bytes/image} \\
+\midrule
+XFeat & CUDA & 19.198 (15.674) & 19.489 (15.666) & 1.092 (0.751) & 1.979 (1.197) & 256 & 128,000 \\
+SIFT  & CPU  & N/A            & 77.132 (41.526) & 1.113 (0.086) & 1.924 (0.080) & 512 & 256,000 \\
+ORB   & CPU  & N/A            & 11.875 (5.975)  & 0.606 (0.047) & 0.983 (0.141) & 32  & 15,998.9 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+The method-specific timing boundaries and execution devices preclude interpreting these figures as a hardware-independent speed ranking. XFeat inference ran on CUDA; SIFT and ORB extraction and all matching ran on CPU. The XFeat full extraction measure includes inference and output transfer/conversion, while classical extraction measures detector/descriptor computation and feature-array preparation on preprocessed grayscale images. Disk loading and preprocessing are measured separately.
+
+The available qualitative development diagnostics are XFeat-only; they do not form a three-method visual comparison. Figure~\ref{fig:dev-vbip} shows the saved NN match overlays for the viewpoint pair \texttt{v\_bip/6.png}, separated by the evaluator's ground-truth correctness labels. It is an illustrative persisted example, not a substitute for aggregate metrics. Figure~\ref{fig:dev-runtime} is an actual development benchmark plot; its mean/median gap reflects the recorded per-image extraction timings.
+
+\begin{figure}[tb]
+\centering
+\begin{subfigure}[t]{0.49\linewidth}
+\centering
+\includegraphics[width=\linewidth]{figures/dev_xfeat_v_bip_6_nn_gt_correct.png}
+\caption{Ground-truth-correct NN correspondences.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.49\linewidth}
+\centering
+\includegraphics[width=\linewidth]{figures/dev_xfeat_v_bip_6_nn_gt_incorrect.png}
+\caption{Ground-truth-incorrect NN correspondences.}
+\end{subfigure}
+\caption{Persisted XFeat diagnostic views for the same development pair. The overlay categories come from the strict 3-pixel ground-truth reprojection test.}
+\label{fig:dev-vbip}
+\end{figure}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=0.82\linewidth]{figures/dev_xfeat_extraction_mean_median.png}
+\caption{XFeat development extraction-runtime means and medians for illumination, viewpoint, and the combined set. The plotted observations are one timed extraction per image after warm-up.}
+\label{fig:dev-runtime}
+\end{figure}
+
+\section{Challenges \& Deviations from the M1 Plan}
+\label{sec:challenges}
+The repository does not contain an M1 proposal or a dated M1 work plan, so specific schedule deviations cannot be reconstructed reliably. The generic milestone templates are not evidence of the team's approved plan. The following implementation challenges are directly visible in the code and saved metadata:
+\begin{itemize}[leftmargin=*]
+  \item A common evaluation path has to preserve different descriptor types and distance metrics: float32/L2 for XFeat and SIFT, and uint8/Hamming for ORB. Empty feature outputs also need valid shapes and safe matching behavior.
+  \item Runtime boundaries differ by method. XFeat inference uses CUDA and includes an explicit transfer/conversion stage in full extraction; SIFT and ORB execute on CPU after grayscale preprocessing. These differences require timing-boundary and hardware labels alongside every runtime comparison.
+  \item RANSAC estimation success and geometric accuracy are distinct. The development summaries have all homographies estimated, yet their grid errors vary widely, especially for viewpoint pairs.
+  \item XFeat metadata records a pretrained Torch Hub entry point but does not pin an immutable upstream revision or weights checksum. This limits exact model-weight provenance.
+\end{itemize}
+No failed experiment or unrecorded change to the original M1 plan is asserted here.
+
+\section{Updated Work Breakdown \& MVP Status}
+\label{sec:workbreakdown}
+The development MVP is reached in the current repository: each method has extraction, NN/MNN matching, geometric evaluation, and benchmark outputs for all 50 development pairs and 60 unique images. This status is based on persisted artifacts; it does not establish when the work was completed or which student performed each task.
+
+The repository's commit history and project documentation do not provide reliable student-by-student responsibility records. The editable cells below are intentionally unassigned and should be completed by the team using its own records.
+
+\begin{table}[tb]
+\centering
+\scriptsize
+\caption{Milestone task allocation. Individual assignments require team confirmation.}
+\label{tab:tasks}
+\begin{tabular}{@{}p{0.20\linewidth}p{0.24\linewidth}p{0.24\linewidth}p{0.24\linewidth}@{}}
+\toprule
+\textbf{Milestone} & \textbf{Nathan Romany Fares} & \textbf{Abdelrahman Mohamed Mohamed} & \textbf{Andrew Adel Hosny} \\
+\midrule
+M2 development progress & \textit{SIFT and ORB implementation, feature extraction, and classical descriptor matching.} & \textit{[Confirm contribution]} & \textit{[Confirm contribution]} \\
+M3 final analysis and report & \textit{[Confirm/assign with team]} & \textit{[Confirm/assign with team]} & \textit{[Confirm/assign with team]} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Next Steps}
+\label{sec:next}
+In the progress-stage framing, the next steps are to freeze the experimental protocol, preserve the manifest-defined held-out split, complete the planned baseline evaluations under the frozen settings, validate the resulting records, and prepare the final comparison and report. This report does not include held-out test metrics or present later-stage results as if they were available at M2.
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}
