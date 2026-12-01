@@ -1,5 +1,6 @@
-"""Benchmark ORB feature extraction and matching on HPatches dev."""
+"""Benchmark ORB extraction and matching on one HPatches manifest split."""
 
+import argparse
 import csv
 import json
 import platform
@@ -12,6 +13,7 @@ import cv2
 import numpy as np
 
 from scripts.matching.evaluate_xfeat_dataset import (
+    EXPECTED_SPLIT_COUNTS,
     GT_REPROJECTION_THRESHOLD,
     MATCHING_METHODS,
     RANDOM_SEED,
@@ -29,7 +31,7 @@ from scripts.orb.feature_extraction_orb import (
 
 
 DATASET_DIR = Path("data/hpatches")
-OUTPUT_DIR = Path("results/benchmarking/orb/dev")
+OUTPUT_ROOT = Path("results/benchmarking/orb")
 XFEAT_OUTPUT_ROOT = Path("results/benchmarking/xfeat")
 SIFT_OUTPUT_ROOT = Path("results/benchmarking/sift")
 
@@ -37,9 +39,6 @@ MAX_FEATURES = 500
 WARMUP_IMAGE_COUNT = 5
 WARMUP_MATCH_RUNS = 2
 MATCH_REPETITIONS = 10
-EXPECTED_IMAGE_COUNT = 60
-EXPECTED_PAIR_COUNT = 50
-
 ORB_PARAMETERS = {
     "scale_factor": 1.2,
     "levels": 8,
@@ -117,10 +116,12 @@ def validate_features(features: dict, image_path: Path) -> None:
 def extract_benchmark(
     extractor: ORBExtractor,
     images: list[dict],
+    split: str,
 ) -> tuple[list[dict], dict[Path, dict]]:
-    if len(images) != EXPECTED_IMAGE_COUNT:
+    expected_image_count = EXPECTED_SPLIT_COUNTS[split]["images"]
+    if len(images) != expected_image_count:
         raise ValueError(
-            f"Expected {EXPECTED_IMAGE_COUNT} unique dev images, found "
+            f"Expected {expected_image_count} unique {split} images, found "
             f"{len(images)}"
         )
 
@@ -183,10 +184,13 @@ def extract_benchmark(
 def benchmark_matching(
     records: list[dict],
     feature_cache: dict[Path, dict],
+    split: str,
 ) -> list[dict]:
-    if len(records) != EXPECTED_PAIR_COUNT:
+    expected_pair_count = EXPECTED_SPLIT_COUNTS[split]["pairs"]
+    if len(records) != expected_pair_count:
         raise ValueError(
-            f"Expected {EXPECTED_PAIR_COUNT} dev pairs, found {len(records)}"
+            f"Expected {expected_pair_count} {split} pairs, found "
+            f"{len(records)}"
         )
 
     first_pair = records[0]
@@ -306,10 +310,15 @@ def summarize_matching(rows: list[dict]) -> list[dict]:
     return summaries
 
 
-def build_metadata(records: list[dict], images: list[dict]) -> dict:
+def build_metadata(
+    records: list[dict],
+    images: list[dict],
+    split: str,
+    output_dir: Path,
+) -> dict:
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-        "dataset_split": "dev",
+        "dataset_split": split,
         "dataset_counts": {
             "sequence_count": len({
                 record["sequence"] for record in records
@@ -380,7 +389,7 @@ def build_metadata(records: list[dict], images: list[dict]) -> dict:
             "opencv_version": cv2.__version__,
             "numpy_version": np.__version__,
         },
-        "output_directory": str(OUTPUT_DIR),
+        "output_directory": str(output_dir),
     }
 
 
@@ -400,16 +409,19 @@ def validate_outputs(
     extraction_summary: list[dict],
     matching_rows: list[dict],
     matching_summary: list[dict],
+    split: str,
     metadata: dict,
 ) -> None:
+    expected_image_count = EXPECTED_SPLIT_COUNTS[split]["images"]
+    expected_pair_count = EXPECTED_SPLIT_COUNTS[split]["pairs"]
     expected_image_paths = {
         image["path"].relative_to(DATASET_DIR).as_posix()
         for image in images
     }
     image_paths = [row["image_relative_path"] for row in extraction_rows]
     if (
-        len(extraction_rows) != EXPECTED_IMAGE_COUNT
-        or len(set(image_paths)) != EXPECTED_IMAGE_COUNT
+        len(extraction_rows) != expected_image_count
+        or len(set(image_paths)) != expected_image_count
         or set(image_paths) != expected_image_paths
     ):
         raise RuntimeError(
@@ -427,8 +439,10 @@ def validate_outputs(
             or row["descriptor_shape"]
             != f"{descriptor_rows}x{descriptor_columns}"
             or row["descriptor_dtype"] != "uint8"
+            or int(row["bytes_per_descriptor"]) != ORB_DESCRIPTOR_BYTES
             or int(row["descriptor_storage_bytes"])
             != descriptor_rows * descriptor_columns
+            or row["execution_device"] != "cpu"
         ):
             raise RuntimeError(
                 f"Invalid ORB feature metadata for {row['image_relative_path']}"
@@ -449,15 +463,20 @@ def validate_outputs(
         for record in records
     }
     pair_sets = {}
-    if len(matching_rows) != EXPECTED_PAIR_COUNT * len(MATCHING_METHODS):
+    if len(matching_rows) != expected_pair_count * len(MATCHING_METHODS):
         raise RuntimeError("Matching records have an incorrect row count")
+    if {row["method"] for row in matching_rows} != set(MATCHING_METHODS):
+        raise RuntimeError("Matching records must contain NN and MNN only")
     for method in MATCHING_METHODS:
         method_rows = [row for row in matching_rows if row["method"] == method]
         method_pairs = {
             (row["sequence"], row["target_image"])
             for row in method_rows
         }
-        if len(method_rows) != EXPECTED_PAIR_COUNT or method_pairs != expected_pairs:
+        if (
+            len(method_rows) != expected_pair_count
+            or method_pairs != expected_pairs
+        ):
             raise RuntimeError(
                 f"{method.upper()} records are missing or duplicate pairs"
             )
@@ -486,6 +505,16 @@ def validate_outputs(
         row["category"] for row in extraction_summary
     } != {"illumination", "viewpoint", "overall"}:
         raise RuntimeError("ORB extraction summary has missing categories")
+    expected_category_images = {
+        category: EXPECTED_SPLIT_COUNTS[split][f"{category}_sequences"] * 6
+        for category in ("illumination", "viewpoint")
+    }
+    actual_category_images = {
+        category: sum(row["category"] == category for row in extraction_rows)
+        for category in ("illumination", "viewpoint")
+    }
+    if actual_category_images != expected_category_images:
+        raise RuntimeError("ORB extraction category counts are incorrect")
     for summary in extraction_summary:
         category = summary["category"]
         group = extraction_rows if category == "overall" else [
@@ -504,6 +533,12 @@ def validate_outputs(
             "min_feature_extraction_runtime_ms": stats["min_ms"],
             "max_feature_extraction_runtime_ms": stats["max_ms"],
             "feature_extraction_images_per_second": stats["rate_per_second"],
+            "total_keypoints": sum(
+                int(row["keypoint_count"]) for row in group
+            ),
+            "total_descriptor_storage_bytes": sum(
+                int(row["descriptor_storage_bytes"]) for row in group
+            ),
         }
         for field, expected_value in expected_values.items():
             if not np.isclose(
@@ -558,13 +593,17 @@ def validate_outputs(
                 )
 
     expected_counts = {
-        "sequence_count": 10,
-        "image_count": EXPECTED_IMAGE_COUNT,
-        "pair_count": EXPECTED_PAIR_COUNT,
-        "illumination_pair_count": 25,
-        "viewpoint_pair_count": 25,
+        "sequence_count": EXPECTED_SPLIT_COUNTS[split]["sequences"],
+        "image_count": expected_image_count,
+        "pair_count": expected_pair_count,
+        "illumination_pair_count": (
+            EXPECTED_SPLIT_COUNTS[split]["illumination_pairs"]
+        ),
+        "viewpoint_pair_count": (
+            EXPECTED_SPLIT_COUNTS[split]["viewpoint_pairs"]
+        ),
     }
-    if metadata["dataset_split"] != "dev":
+    if metadata["dataset_split"] != split:
         raise RuntimeError("ORB benchmark metadata has the wrong split")
     if metadata["dataset_counts"] != expected_counts:
         raise RuntimeError("ORB benchmark metadata counts are incorrect")
@@ -580,32 +619,98 @@ def validate_outputs(
         raise RuntimeError("ORB metadata matching methods are incorrect")
     if metadata["matching"]["descriptor_distance_metric"] != "Hamming":
         raise RuntimeError("ORB metadata distance metric is incorrect")
+    if (
+        metadata["extractor"]["parameters"] != ORB_PARAMETERS
+        or metadata["extractor"]["execution_device"] != "cpu"
+        or metadata["matching"]["timing_device"] != "cpu"
+        or metadata["matching"]["warmup_runs_per_method"]
+        != WARMUP_MATCH_RUNS
+        or metadata["matching"]["repetitions_per_pair"] != MATCH_REPETITIONS
+        or metadata["timing_methodology"]["warmup_image_count"]
+        != WARMUP_IMAGE_COUNT
+    ):
+        raise RuntimeError("ORB benchmark metadata parameters are incorrect")
+    for field in (
+        "python_version",
+        "python_executable",
+        "platform",
+        "cpu_processor",
+        "cpu_machine",
+        "opencv_version",
+        "numpy_version",
+    ):
+        if not metadata["environment"].get(field):
+            raise RuntimeError(
+                f"ORB benchmark metadata is missing environment field {field}"
+            )
+    evaluation = metadata["evaluation_settings"]
+    if (
+        evaluation["ground_truth_correctness_threshold_px"] != 3.0
+        or evaluation["ground_truth_correctness_operator"] != "<"
+        or evaluation["ransac_reprojection_threshold_px"] != 3.0
+        or evaluation["ransac_max_iterations"] != 2000
+        or evaluation["ransac_confidence"] != 0.999
+        or evaluation["opencv_rng_seed"] != 42
+    ):
+        raise RuntimeError("ORB benchmark metadata protocol is incorrect")
+    if metadata["output_directory"] != str(output_dir_for_split(split)):
+        raise RuntimeError("ORB benchmark metadata output path is incorrect")
 
 
-def validate_output_directory() -> None:
-    output_dir = OUTPUT_DIR.resolve()
+def output_dir_for_split(split: str) -> Path:
+    if split not in EXPECTED_SPLIT_COUNTS:
+        raise ValueError(f"Unsupported split {split!r}; use 'dev' or 'test'.")
+    return OUTPUT_ROOT / split
+
+
+def validate_output_directory(output_dir: Path, split: str) -> None:
+    resolved_output = output_dir.resolve()
     for reserved_root in (
         XFEAT_OUTPUT_ROOT.resolve(),
         SIFT_OUTPUT_ROOT.resolve(),
     ):
-        if output_dir == reserved_root or reserved_root in output_dir.parents:
+        if (
+            resolved_output == reserved_root
+            or reserved_root in resolved_output.parents
+        ):
             raise RuntimeError(
                 f"ORB benchmark outputs must remain separate from "
                 f"{reserved_root}"
             )
+    development_output = (OUTPUT_ROOT / "dev").resolve()
+    if split == "test" and resolved_output == development_output:
+        raise RuntimeError("ORB test benchmark must not overwrite development")
 
 
-def main() -> None:
-    validate_output_directory()
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Benchmark ORB on one HPatches manifest split."
+    )
+    parser.add_argument(
+        "--split",
+        choices=tuple(EXPECTED_SPLIT_COUNTS),
+        default="dev",
+        help="Manifest split to benchmark (default: dev).",
+    )
+    return parser.parse_args()
+
+
+def main(split: str = "dev") -> None:
+    output_dir = output_dir_for_split(split)
+    validate_output_directory(output_dir, split)
     cv2.setRNGSeed(RANDOM_SEED)
-    records = load_manifest("dev")
+    records = load_manifest(split)
     images = unique_images(records)
     extractor = ORBExtractor(max_features=MAX_FEATURES)
-    extraction_rows, feature_cache = extract_benchmark(extractor, images)
-    matching_rows = benchmark_matching(records, feature_cache)
+    extraction_rows, feature_cache = extract_benchmark(
+        extractor,
+        images,
+        split,
+    )
+    matching_rows = benchmark_matching(records, feature_cache, split)
     extraction_summary = summarize_extraction(extraction_rows)
     matching_summary = summarize_matching(matching_rows)
-    metadata = build_metadata(records, images)
+    metadata = build_metadata(records, images, split, output_dir)
 
     validate_outputs(
         records,
@@ -614,24 +719,26 @@ def main() -> None:
         extraction_summary,
         matching_rows,
         matching_summary,
+        split,
         metadata,
     )
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    save_csv(OUTPUT_DIR / "orb_extraction_per_image.csv", extraction_rows)
-    save_csv(OUTPUT_DIR / "orb_extraction_summary.csv", extraction_summary)
-    save_csv(OUTPUT_DIR / "orb_matching_per_pair.csv", matching_rows)
-    save_csv(OUTPUT_DIR / "orb_matching_summary.csv", matching_summary)
-    with (OUTPUT_DIR / "orb_benchmark_metadata.json").open(
+    output_dir.mkdir(parents=True, exist_ok=True)
+    save_csv(output_dir / "orb_extraction_per_image.csv", extraction_rows)
+    save_csv(output_dir / "orb_extraction_summary.csv", extraction_summary)
+    save_csv(output_dir / "orb_matching_per_pair.csv", matching_rows)
+    save_csv(output_dir / "orb_matching_summary.csv", matching_summary)
+    with (output_dir / "orb_benchmark_metadata.json").open(
         "w",
         encoding="utf-8",
     ) as file:
         json.dump(metadata, file, indent=2)
     print(
-        "Validation passed: 60 extraction images and 100 matching rows "
-        "for development."
+        f"Validation passed: {len(extraction_rows)} extraction images and "
+        f"{len(matching_rows)} matching rows for {split}."
     )
 
 
 if __name__ == "__main__":
-    main()
+    arguments = parse_args()
+    main(arguments.split)

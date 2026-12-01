@@ -1,5 +1,6 @@
-"""Evaluate SIFT on the frozen HPatches development split."""
+"""Evaluate SIFT on one frozen HPatches manifest split."""
 
+import argparse
 import json
 import platform
 import sys
@@ -10,6 +11,7 @@ import cv2
 import numpy as np
 
 from scripts.matching.evaluate_xfeat_dataset import (
+    EXPECTED_SPLIT_COUNTS,
     GT_REPROJECTION_THRESHOLD,
     MATCHING_METHODS,
     RANDOM_SEED,
@@ -34,11 +36,17 @@ from scripts.sift.feature_extraction_sift import SIFTExtractor
 
 
 MAX_FEATURES = 500
-OUTPUT_DIR = Path("results/sift/dev")
+OUTPUT_ROOT = Path("results/sift")
 XFEAT_OUTPUT_ROOT = Path("results/xfeat")
+ORB_OUTPUT_ROOT = Path("results/orb")
 
 
-def build_metadata(records: list[dict], extractor: SIFTExtractor) -> dict:
+def build_metadata(
+    records: list[dict],
+    extractor: SIFTExtractor,
+    split: str,
+    output_dir: Path,
+) -> dict:
     """Capture the SIFT configuration and environment for this run."""
     sequences = {record["sequence"] for record in records}
     image_paths = {
@@ -49,7 +57,7 @@ def build_metadata(records: list[dict], extractor: SIFTExtractor) -> dict:
 
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-        "dataset_split": "dev",
+        "dataset_split": split,
         "dataset": {
             "manifest": "data/hpatches/manifest.csv",
             "sequence_count": len(sequences),
@@ -108,51 +116,148 @@ def build_metadata(records: list[dict], extractor: SIFTExtractor) -> dict:
             "opencv_version": cv2.__version__,
             "numpy_version": np.__version__,
         },
-        "output_directory": str(OUTPUT_DIR),
+        "output_directory": str(output_dir),
     }
 
 
-def validate_results(records: list[dict], results: list[dict]) -> None:
+def validate_results(
+    records: list[dict],
+    results: list[dict],
+    split: str,
+    metadata: dict,
+) -> None:
+    expected_counts = EXPECTED_SPLIT_COUNTS[split]
+    expected_pair_count = expected_counts["pairs"]
     expected_pairs = {
         (record["sequence"], record["target_image"].name)
         for record in records
     }
-    if len(records) != 50 or len(expected_pairs) != 50:
+    if (
+        len(records) != expected_pair_count
+        or len(expected_pairs) != expected_pair_count
+    ):
         raise RuntimeError(
-            f"Expected 50 unique development pairs, found {len(expected_pairs)}"
+            f"Expected {expected_pair_count} unique {split} pairs, "
+            f"found {len(expected_pairs)}"
         )
-    if len(results) != 100:
-        raise RuntimeError(f"Expected 100 result rows, found {len(results)}")
+    expected_result_count = expected_pair_count * len(MATCHING_METHODS)
+    if len(results) != expected_result_count:
+        raise RuntimeError(
+            f"Expected {expected_result_count} result rows, found "
+            f"{len(results)}"
+        )
 
-    pair_sets = {}
     for method in MATCHING_METHODS:
         method_rows = [row for row in results if row["method"] == method]
         method_pairs = {
             (row["sequence"], row["target_image"])
             for row in method_rows
         }
-        if len(method_rows) != 50 or method_pairs != expected_pairs:
+        if (
+            len(method_rows) != expected_pair_count
+            or method_pairs != expected_pairs
+        ):
             raise RuntimeError(
-                f"{method.upper()} results do not contain each dev pair once"
+                f"{method.upper()} results do not contain each {split} pair "
+                "once"
             )
-        pair_sets[method] = method_pairs
-    if pair_sets["nn"] != pair_sets["mnn"]:
-        raise RuntimeError("NN and MNN result pair sets do not match")
+    expected_dataset_counts = {
+        "sequence_count": expected_counts["sequences"],
+        "image_count": expected_counts["images"],
+        "pair_count": expected_pair_count,
+        "illumination_pair_count": expected_counts["illumination_pairs"],
+        "viewpoint_pair_count": expected_counts["viewpoint_pairs"],
+    }
+    if metadata["dataset_split"] != split:
+        raise RuntimeError("SIFT evaluation metadata has the wrong split")
+    if {
+        key: metadata["dataset"][key]
+        for key in expected_dataset_counts
+    } != expected_dataset_counts:
+        raise RuntimeError("SIFT evaluation metadata dataset counts are wrong")
+    if (
+        metadata["extractor"]["maximum_keypoints"] != MAX_FEATURES
+        or metadata["extractor"]["descriptor_dimension"] != 128
+        or metadata["extractor"]["descriptor_dtype"] != "float32"
+        or metadata["matching"]["descriptor_distance_metric"] != "L2"
+        or metadata["matching"]["methods"] != list(MATCHING_METHODS)
+        or metadata["output_directory"] != str(OUTPUT_ROOT / split)
+    ):
+        raise RuntimeError("SIFT evaluation metadata configuration is incorrect")
+    evaluation = metadata["evaluation"]
+    if (
+        evaluation["ground_truth_correctness_threshold_px"] != 3.0
+        or evaluation["ground_truth_correctness_operator"] != "<"
+        or evaluation["ransac_reprojection_threshold_px"] != 3.0
+        or evaluation["ransac_max_iterations"] != 2000
+        or evaluation["ransac_confidence"] != 0.999
+        or evaluation["opencv_rng_seed"] != 42
+    ):
+        raise RuntimeError("SIFT evaluation metadata protocol is incorrect")
+    for field in (
+        "python_version",
+        "python_executable",
+        "platform",
+        "cpu_processor",
+        "cpu_machine",
+        "opencv_version",
+        "numpy_version",
+    ):
+        if not metadata["environment"].get(field):
+            raise RuntimeError(
+                f"SIFT evaluation metadata is missing environment field "
+                f"{field}"
+            )
 
 
-def main() -> None:
-    output_dir = OUTPUT_DIR.resolve()
-    xfeat_output_root = XFEAT_OUTPUT_ROOT.resolve()
-    if output_dir == xfeat_output_root or xfeat_output_root in output_dir.parents:
-        raise RuntimeError("SIFT outputs must remain separate from XFeat outputs")
+def output_dir_for_split(split: str) -> Path:
+    if split not in EXPECTED_SPLIT_COUNTS:
+        raise ValueError(f"Unsupported split {split!r}; use 'dev' or 'test'.")
+    return OUTPUT_ROOT / split
+
+
+def validate_output_directory(output_dir: Path, split: str) -> None:
+    resolved_output = output_dir.resolve()
+    for reserved_root in (
+        XFEAT_OUTPUT_ROOT.resolve(),
+        ORB_OUTPUT_ROOT.resolve(),
+    ):
+        if (
+            resolved_output == reserved_root
+            or reserved_root in resolved_output.parents
+        ):
+            raise RuntimeError(
+                f"SIFT outputs must remain separate from {reserved_root}"
+            )
+    development_output = (OUTPUT_ROOT / "dev").resolve()
+    if split == "test" and resolved_output == development_output:
+        raise RuntimeError("SIFT test outputs must not overwrite development")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Evaluate SIFT on one HPatches manifest split."
+    )
+    parser.add_argument(
+        "--split",
+        choices=tuple(EXPECTED_SPLIT_COUNTS),
+        default="dev",
+        help="Manifest split to evaluate (default: dev).",
+    )
+    return parser.parse_args()
+
+
+def main(split: str = "dev") -> None:
+    output_dir = output_dir_for_split(split)
+    validate_output_directory(output_dir, split)
 
     cv2.setRNGSeed(RANDOM_SEED)
-    records = load_manifest("dev")
+    records = load_manifest(split)
     extractor = SIFTExtractor(max_features=MAX_FEATURES)
-    metadata = build_metadata(records, extractor)
+    metadata = build_metadata(records, extractor, split, output_dir)
 
-    print("========== SIFT Development Evaluation ==========")
-    print("Development pairs:", len(records))
+    print(f"========== SIFT {split.capitalize()} Evaluation ==========")
+    print(f"{split.capitalize()} pairs:", len(records))
     print("Matching methods:", ", ".join(MATCHING_METHODS))
 
     feature_cache = extract_and_cache_features(records, extractor)
@@ -228,7 +333,7 @@ def main() -> None:
                 f"{result['num_correct']} GT-correct"
             )
 
-    validate_results(records, results)
+    validate_results(records, results, split, metadata)
     summary_results = calculate_summary(results)
     if len(summary_results) != 6:
         raise RuntimeError(
@@ -241,8 +346,12 @@ def main() -> None:
     with (output_dir / "metadata.json").open("w", encoding="utf-8") as file:
         json.dump(metadata, file, indent=2)
     print("Saved:", output_dir / "metadata.json")
-    print("Validation passed: 50 pairs and 100 NN/MNN result rows.")
+    print(
+        f"Validation passed: {len(records)} {split} pairs and "
+        f"{len(results)} NN/MNN result rows."
+    )
 
 
 if __name__ == "__main__":
-    main()
+    arguments = parse_args()
+    main(arguments.split)

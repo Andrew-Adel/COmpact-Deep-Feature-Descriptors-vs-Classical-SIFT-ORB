@@ -9,9 +9,9 @@ geometric error, runtime, and descriptor-array storage.
 
 This protocol freezes the XFeat evaluation and the shared HPatches evaluation
 settings before held-out test evaluation. XFeat is inference-only: no training
-or fine-tuning is performed. XFeat has been evaluated on development and test;
-SIFT and ORB have development-only extraction, evaluation, and benchmark
-workflows. No SIFT or ORB test evaluation or unified comparison is included.
+or fine-tuning is performed. XFeat has been evaluated on development and test.
+SIFT and ORB have now been evaluated and benchmarked on development and test
+using the frozen settings. No unified comparison is included here.
 
 ## 2. Dataset
 
@@ -64,8 +64,8 @@ The current manifest was checked and contains 250 unique records: 50
 development and 200 test pairs, with the category and sequence counts shown
 above. All referenced reference images, target images, and homography files
 exist. The source loader validates the manifest columns, supported categories,
-and referenced files; the benchmark loader also rejects duplicate development
-pair records. [`data/hpatches/SHA256SUMS.txt`](../data/hpatches/SHA256SUMS.txt)
+and referenced files; the benchmark loader also rejects duplicate pair
+records in the selected split. [`data/hpatches/SHA256SUMS.txt`](../data/hpatches/SHA256SUMS.txt)
 contains checksums for the prepared dataset files.
 
 Before any future evaluation, validate the manifest and files again. Do not
@@ -332,28 +332,34 @@ development output directory `results/benchmarking/xfeat/` and writes test
 benchmark files separately under `results/benchmarking/xfeat/test/`. Do not
 regenerate the dataset as part of evaluation.
 
-The SIFT development evaluator writes `matching_results.csv`, `summary.csv`,
-and `metadata.json` under `results/sift/dev/`. Its benchmark writes per-image
-and per-pair CSVs, summaries, and metadata under `results/benchmarking/sift/dev/`.
-Run SIFT development only with:
-
-```powershell
-.\.venv\Scripts\python.exe -m scripts.matching.evaluate_sift_dataset
-.\.venv\Scripts\python.exe -m scripts.benchmarking.benchmark_sift
-```
-
-The ORB development evaluator writes `matching_results.csv`, `summary.csv`,
-and `metadata.json` under `results/orb/dev/`. Its benchmark writes per-image
+The SIFT evaluator writes `matching_results.csv`, `summary.csv`, and
+`metadata.json` under `results/sift/<split>/`. Its benchmark writes per-image
 and per-pair CSVs, summaries, and metadata under
-`results/benchmarking/orb/dev/`. Run ORB development only with:
+`results/benchmarking/sift/<split>/`. Both default to development and accept
+`--split dev` or `--split test`:
 
 ```powershell
-.\.venv\Scripts\python.exe -m scripts.matching.evaluate_orb_dataset
-.\.venv\Scripts\python.exe -m scripts.benchmarking.benchmark_orb
+.\.venv\Scripts\python.exe -m scripts.matching.evaluate_sift_dataset --split dev
+.\.venv\Scripts\python.exe -m scripts.matching.evaluate_sift_dataset --split test
+.\.venv\Scripts\python.exe -m scripts.benchmarking.benchmark_sift --split dev
+.\.venv\Scripts\python.exe -m scripts.benchmarking.benchmark_sift --split test
 ```
 
-ORB outputs are separate from XFeat and SIFT outputs. These commands do not
-evaluate ORB on the held-out test split.
+The ORB evaluator writes `matching_results.csv`, `summary.csv`, and
+`metadata.json` under `results/orb/<split>/`. Its benchmark writes per-image
+and per-pair CSVs, summaries, and metadata under
+`results/benchmarking/orb/<split>/`. Both default to development and accept
+`--split dev` or `--split test`:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.matching.evaluate_orb_dataset --split dev
+.\.venv\Scripts\python.exe -m scripts.matching.evaluate_orb_dataset --split test
+.\.venv\Scripts\python.exe -m scripts.benchmarking.benchmark_orb --split dev
+.\.venv\Scripts\python.exe -m scripts.benchmarking.benchmark_orb --split test
+```
+
+SIFT and ORB test outputs are separate from their development outputs and from
+each other's outputs.
 
 ## 16. Test-set protection
 
@@ -371,10 +377,10 @@ The test set is held out for final evaluation:
    impact before running test evaluation. Do not tune the change using test
    results.
 
-The XFeat test evaluation and benchmark have been completed. SIFT and ORB
-test extraction, matching, homography evaluation, and parameter tuning have
-not been performed; neither method's development results are to be used to
-change the frozen thresholds, matching modes, or RANSAC settings.
+XFeat, SIFT, and ORB test evaluation and benchmarking have been completed
+after the protocol was frozen. No test results were used to tune parameters;
+the thresholds, matching modes, feature limits, and RANSAC settings remain
+the development-frozen values.
 
 ## 17. Verification status and known discrepancies
 
@@ -390,11 +396,12 @@ change the frozen thresholds, matching modes, or RANSAC settings.
 | Geometry sampling | Confirmed: image corners, center, and a 5x5 grid; horizon indicator is sampled. |
 | Runtime measurement and hardware metadata | Confirmed in the benchmark implementation and recorded metadata. |
 | XFeat test execution support | Split selection and separate outputs are implemented; the XFeat test evaluator and benchmark have been run using the frozen development protocol. |
-| SIFT development baseline | Implemented and evaluated/benchmarked on the development split only; no SIFT test run is included. |
-| ORB development baseline | Implemented with a 500-keypoint cap, `(N, 32)` `uint8` descriptors, NN/MNN Hamming matching, and the shared GT/RANSAC/geometric evaluation settings; test evaluation is not included. |
-| Shared descriptor matching | Focused unit tests cover float32/L2 and uint8/Hamming for NN and MNN, plus unsupported dtypes and incompatible metrics; execution is pending. |
-| ORB development evaluation and benchmark | Implemented with separate output paths and development-only manifest loading; execution and result validation are pending. No ORB test evaluation is included. |
-| Pinned XFeat source/checkpoint revision | Not recorded: the Torch Hub call names the repository and entry point but does not pin a commit or checkpoint hash. Preserve the current cached model for the planned test run and record a revision/hash if it can be obtained without changing the model. |
+| SIFT development and test baselines | Evaluated and benchmarked on the 10-sequence development and 40-sequence test splits; test outputs and metadata are separate. |
+| ORB development and test baselines | Evaluated and benchmarked on development and test; descriptors remain `(N, 32)` `uint8` and use NN/MNN Hamming matching. |
+| Shared descriptor matching | Focused tests pass for float32/L2 and uint8/Hamming in NN/MNN modes, including incompatible dtypes/metrics. |
+| Test result records and metadata | Each SIFT/ORB evaluator has 400 rows (200 NN and 200 MNN); each benchmark has 240 extraction rows and 400 matching rows. Manifest identities, descriptors, summaries, and metadata were validated. |
+| Development and XFeat test result preservation | SHA-256 aggregate hashes for SIFT/ORB development results and XFeat test results match the pre-run baseline. |
+| Pinned XFeat source/checkpoint revision | Not recorded: the Torch Hub call names the repository and entry point but does not pin a commit or checkpoint hash. |
 
 The SIFT and ORB baselines reuse the frozen ground-truth, RANSAC, and
 geometric-evaluation parameters; they do not change those protocol values.

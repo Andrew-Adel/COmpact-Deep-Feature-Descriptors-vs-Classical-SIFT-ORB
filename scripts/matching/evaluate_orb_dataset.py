@@ -1,5 +1,6 @@
-"""Evaluate ORB on the frozen HPatches development split."""
+"""Evaluate ORB on one frozen HPatches manifest split."""
 
+import argparse
 import json
 import platform
 import sys
@@ -10,6 +11,7 @@ import cv2
 import numpy as np
 
 from scripts.matching.evaluate_xfeat_dataset import (
+    EXPECTED_SPLIT_COUNTS,
     GT_REPROJECTION_THRESHOLD,
     MATCHING_METHODS,
     RANDOM_SEED,
@@ -38,12 +40,17 @@ from scripts.orb.feature_extraction_orb import (
 
 
 MAX_FEATURES = 500
-OUTPUT_DIR = Path("results/orb/dev")
+OUTPUT_ROOT = Path("results/orb")
 XFEAT_OUTPUT_ROOT = Path("results/xfeat")
 SIFT_OUTPUT_ROOT = Path("results/sift")
 
 
-def build_metadata(records: list[dict], extractor: ORBExtractor) -> dict:
+def build_metadata(
+    records: list[dict],
+    extractor: ORBExtractor,
+    split: str,
+    output_dir: Path,
+) -> dict:
     """Capture the ORB configuration and environment for this run."""
     sequences = {record["sequence"] for record in records}
     image_paths = {
@@ -54,7 +61,7 @@ def build_metadata(records: list[dict], extractor: ORBExtractor) -> dict:
 
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-        "dataset_split": "dev",
+        "dataset_split": split,
         "dataset": {
             "manifest": "data/hpatches/manifest.csv",
             "sequence_count": len(sequences),
@@ -121,21 +128,36 @@ def build_metadata(records: list[dict], extractor: ORBExtractor) -> dict:
             "opencv_version": cv2.__version__,
             "numpy_version": np.__version__,
         },
-        "output_directory": str(OUTPUT_DIR),
+        "output_directory": str(output_dir),
     }
 
 
-def validate_results(records: list[dict], results: list[dict]) -> None:
+def validate_results(
+    records: list[dict],
+    results: list[dict],
+    split: str,
+    metadata: dict,
+) -> None:
+    expected_counts = EXPECTED_SPLIT_COUNTS[split]
+    expected_pair_count = expected_counts["pairs"]
     expected_pairs = {
         (record["sequence"], record["target_image"].name)
         for record in records
     }
-    if len(records) != 50 or len(expected_pairs) != 50:
+    if (
+        len(records) != expected_pair_count
+        or len(expected_pairs) != expected_pair_count
+    ):
         raise RuntimeError(
-            f"Expected 50 unique development pairs, found {len(expected_pairs)}"
+            f"Expected {expected_pair_count} unique {split} pairs, "
+            f"found {len(expected_pairs)}"
         )
-    if len(results) != 100:
-        raise RuntimeError(f"Expected 100 result rows, found {len(results)}")
+    expected_result_count = expected_pair_count * len(MATCHING_METHODS)
+    if len(results) != expected_result_count:
+        raise RuntimeError(
+            f"Expected {expected_result_count} result rows, found "
+            f"{len(results)}"
+        )
 
     for method in MATCHING_METHODS:
         method_rows = [row for row in results if row["method"] == method]
@@ -143,36 +165,115 @@ def validate_results(records: list[dict], results: list[dict]) -> None:
             (row["sequence"], row["target_image"])
             for row in method_rows
         }
-        if len(method_rows) != 50 or method_pairs != expected_pairs:
+        if (
+            len(method_rows) != expected_pair_count
+            or method_pairs != expected_pairs
+        ):
             raise RuntimeError(
-                f"{method.upper()} results do not contain each dev pair once"
+                f"{method.upper()} results do not contain each {split} pair "
+                "once"
             )
 
     if {row["method"] for row in results} != set(MATCHING_METHODS):
         raise RuntimeError("Results must contain both NN and MNN methods")
+    expected_dataset_counts = {
+        "sequence_count": expected_counts["sequences"],
+        "image_count": expected_counts["images"],
+        "pair_count": expected_pair_count,
+        "illumination_pair_count": expected_counts["illumination_pairs"],
+        "viewpoint_pair_count": expected_counts["viewpoint_pairs"],
+    }
+    if metadata["dataset_split"] != split:
+        raise RuntimeError("ORB evaluation metadata has the wrong split")
+    if {
+        key: metadata["dataset"][key]
+        for key in expected_dataset_counts
+    } != expected_dataset_counts:
+        raise RuntimeError("ORB evaluation metadata dataset counts are wrong")
+    if (
+        metadata["extractor"]["maximum_keypoints"] != MAX_FEATURES
+        or metadata["extractor"]["descriptor_bytes"] != ORB_DESCRIPTOR_BYTES
+        or metadata["extractor"]["descriptor_bits"] != ORB_DESCRIPTOR_BITS
+        or metadata["extractor"]["descriptor_dtype"] != "uint8"
+        or metadata["extractor"]["wta_k"] != 2
+        or metadata["matching"]["descriptor_distance_metric"] != "Hamming"
+        or metadata["matching"]["methods"] != list(MATCHING_METHODS)
+        or metadata["output_directory"] != str(OUTPUT_ROOT / split)
+    ):
+        raise RuntimeError("ORB evaluation metadata configuration is incorrect")
+    evaluation = metadata["evaluation"]
+    if (
+        evaluation["ground_truth_correctness_threshold_px"] != 3.0
+        or evaluation["ground_truth_correctness_operator"] != "<"
+        or evaluation["ransac_reprojection_threshold_px"] != 3.0
+        or evaluation["ransac_max_iterations"] != 2000
+        or evaluation["ransac_confidence"] != 0.999
+        or evaluation["opencv_rng_seed"] != 42
+    ):
+        raise RuntimeError("ORB evaluation metadata protocol is incorrect")
+    for field in (
+        "python_version",
+        "python_executable",
+        "platform",
+        "cpu_processor",
+        "cpu_machine",
+        "opencv_version",
+        "numpy_version",
+    ):
+        if not metadata["environment"].get(field):
+            raise RuntimeError(
+                f"ORB evaluation metadata is missing environment field "
+                f"{field}"
+            )
 
 
-def validate_output_directory() -> None:
-    output_dir = OUTPUT_DIR.resolve()
+def output_dir_for_split(split: str) -> Path:
+    if split not in EXPECTED_SPLIT_COUNTS:
+        raise ValueError(f"Unsupported split {split!r}; use 'dev' or 'test'.")
+    return OUTPUT_ROOT / split
+
+
+def validate_output_directory(output_dir: Path, split: str) -> None:
+    resolved_output = output_dir.resolve()
     for reserved_root in (
         XFEAT_OUTPUT_ROOT.resolve(),
         SIFT_OUTPUT_ROOT.resolve(),
     ):
-        if output_dir == reserved_root or reserved_root in output_dir.parents:
+        if (
+            resolved_output == reserved_root
+            or reserved_root in resolved_output.parents
+        ):
             raise RuntimeError(
                 f"ORB outputs must remain separate from {reserved_root}"
             )
+    development_output = (OUTPUT_ROOT / "dev").resolve()
+    if split == "test" and resolved_output == development_output:
+        raise RuntimeError("ORB test outputs must not overwrite development")
 
 
-def main() -> None:
-    validate_output_directory()
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Evaluate ORB on one HPatches manifest split."
+    )
+    parser.add_argument(
+        "--split",
+        choices=tuple(EXPECTED_SPLIT_COUNTS),
+        default="dev",
+        help="Manifest split to evaluate (default: dev).",
+    )
+    return parser.parse_args()
+
+
+def main(split: str = "dev") -> None:
+    output_dir = output_dir_for_split(split)
+    validate_output_directory(output_dir, split)
     cv2.setRNGSeed(RANDOM_SEED)
-    records = load_manifest("dev")
+    records = load_manifest(split)
     extractor = ORBExtractor(max_features=MAX_FEATURES)
-    metadata = build_metadata(records, extractor)
+    metadata = build_metadata(records, extractor, split, output_dir)
 
-    print("========== ORB Development Evaluation ==========")
-    print("Development pairs:", len(records))
+    print(f"========== ORB {split.capitalize()} Evaluation ==========")
+    print(f"{split.capitalize()} pairs:", len(records))
     print("Matching methods:", ", ".join(MATCHING_METHODS))
 
     feature_cache = extract_and_cache_features(records, extractor)
@@ -247,21 +348,25 @@ def main() -> None:
                 f"{results[-1]['num_correct']} GT-correct"
             )
 
-    validate_results(records, results)
+    validate_results(records, results, split, metadata)
     summary_results = calculate_summary(results)
     if len(summary_results) != 6:
         raise RuntimeError(
             f"Expected six ORB summary rows, found {len(summary_results)}"
         )
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    save_csv_results(results, OUTPUT_DIR / "matching_results.csv")
-    save_csv_results(summary_results, OUTPUT_DIR / "summary.csv")
-    with (OUTPUT_DIR / "metadata.json").open("w", encoding="utf-8") as file:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    save_csv_results(results, output_dir / "matching_results.csv")
+    save_csv_results(summary_results, output_dir / "summary.csv")
+    with (output_dir / "metadata.json").open("w", encoding="utf-8") as file:
         json.dump(metadata, file, indent=2)
-    print("Saved:", OUTPUT_DIR / "metadata.json")
-    print("Validation passed: 50 pairs and 100 NN/MNN result rows.")
+    print("Saved:", output_dir / "metadata.json")
+    print(
+        f"Validation passed: {len(records)} {split} pairs and "
+        f"{len(results)} NN/MNN result rows."
+    )
 
 
 if __name__ == "__main__":
-    main()
+    arguments = parse_args()
+    main(arguments.split)
