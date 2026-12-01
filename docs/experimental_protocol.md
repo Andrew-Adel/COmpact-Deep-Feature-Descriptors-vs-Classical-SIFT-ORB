@@ -8,10 +8,10 @@ ground-truth correspondence accuracy, RANSAC-based homography estimation,
 geometric error, runtime, and descriptor-array storage.
 
 This protocol freezes the XFeat evaluation and the shared HPatches evaluation
-settings before any held-out test evaluation. XFeat is inference-only: no
-training or fine-tuning is performed. SIFT and ORB are planned comparison
-methods, but their feature extraction and end-to-end evaluation have not yet
-been implemented or verified. This document does not claim otherwise.
+settings before held-out test evaluation. XFeat is inference-only: no training
+or fine-tuning is performed. XFeat has been evaluated on development and test;
+SIFT and ORB have development-only extraction, evaluation, and benchmark
+workflows. No SIFT or ORB test evaluation or unified comparison is included.
 
 ## 2. Dataset
 
@@ -81,10 +81,10 @@ a batch dimension, and transfers the tensor to the selected device. No
 coordinate transformation is applied because image coordinates are
 unchanged.
 
-Disk loading and preprocessing are measured separately in the benchmark. For
-future SIFT/ORB work, method-specific input encoding has not yet been
-implemented; no claim is made here that their image preprocessing is already
-verified. They must use the same original image pixels and coordinate system.
+Disk loading and preprocessing are measured separately in the benchmark. SIFT
+and ORB read the same source images, convert BGR to single-channel `uint8`
+grayscale, and do not resize or crop. Their returned keypoint coordinates use
+the original image pixel coordinate system.
 
 ## 6. Feature extraction configuration
 
@@ -106,12 +106,20 @@ in the original image pixel coordinate system, and the score array contains
 OpenCV keypoint responses. A stable descending-response cap enforces the 500
 feature maximum if OpenCV returns more features tied at its cutoff.
 
+The Phase 4 ORB baseline uses `cv2.ORB_create(nfeatures=500)` with the
+documented OpenCV parameters recorded in its evaluation and benchmark
+metadata: scale factor 1.2, 8 levels, edge threshold 31, first level 0,
+`WTA_K=2`, Harris scoring, patch size 31, and FAST threshold 20. ORB runs on
+the CPU and returns original-image `(x, y)` coordinates, float32 keypoint
+scores, and binary descriptors. A stable descending-response cap enforces the
+500-feature maximum. `WTA_K=2` selects ordinary Hamming distance.
+
 ## 7. Feature budget
 
-The maximum feature budget is 500 for both XFeat and SIFT. This is a maximum,
+The maximum feature budget is 500 for XFeat, SIFT, and ORB. This is a maximum,
 not a guarantee that every image produces exactly 500 keypoints. The XFeat
-benchmark validates counts within 0–500; the SIFT extractor enforces the same
-maximum.
+benchmark validates counts within 0–500; the SIFT and ORB extractors enforce
+the same maximum.
 
 The recorded development benchmark produced 500 features per image, but that
 observed count does not change the configured maximum.
@@ -136,20 +144,23 @@ detected, it returns correctly shaped empty arrays. Its descriptor storage is
 measured from the NumPy array's `nbytes`; 500 full descriptors occupy 256,000
 bytes per image, excluding other feature data and object overhead.
 
-SIFT uses L2 distance. ORB descriptors are still intended to remain `uint8`
-and use Hamming distance; that implementation is not part of Phase 3. In
-particular, the current shared
-[`feature_matching.py`](../scripts/matching/feature_matching.py) converts both
-input descriptor arrays to `float32` unconditionally, despite its docstring
-mentioning ORB/Hamming. ORB's binary representation and Hamming matching
-therefore require correction and independent validation before ORB results can
-be considered compliant.
+ORB returns keypoints as `(N, 2)` `float32`, descriptors as `(N, 32)` `uint8`,
+and keypoint responses as `(N,)` `float32`. The 32-byte descriptor contains
+256 bits. Empty outputs retain these shapes and dtypes. Descriptor storage is
+measured from the actual NumPy descriptor array's `nbytes`; 500 descriptors
+occupy 16,000 bytes per image, excluding keypoints, scores, and other record
+overhead.
+
+The shared matcher preserves XFeat/SIFT `float32` descriptors and uses L2;
+ORB `uint8` descriptors remain binary and use Hamming. It rejects mixed or
+unsupported descriptor dtypes and incompatible explicit distance metrics.
 
 ## 9. NN and MNN matching
 
-For XFeat, matching uses the existing `match_features()` function with
-`cv2.NORM_L2`.
-The SIFT development evaluator uses the same function and L2 norm.
+XFeat and SIFT use the shared `match_features()` function with `cv2.NORM_L2`.
+ORB uses the same function with `cv2.NORM_HAMMING`; the matcher can infer the
+appropriate metric from the supported descriptor dtype, and rejects an
+incompatible explicit metric.
 
 - **NN:** OpenCV `BFMatcher` with `crossCheck=False`; `match()` returns the
   nearest target descriptor for each query descriptor.
@@ -254,6 +265,14 @@ separately. It uses five unmeasured image warm-ups, two unmeasured matching
 warm-ups per method on the first pair, and ten timed matching calls per pair
 and method. Descriptor storage is the SIFT descriptor array's `nbytes`.
 
+The ORB benchmark is also CPU-only. Its extraction runtime includes
+`detectAndCompute` and keypoint, descriptor, and score array preparation;
+disk loading and BGR-to-grayscale preprocessing are timed separately. It uses
+five unmeasured image warm-ups, two unmeasured matching warm-ups per method on
+the first pair, and ten timed matching calls per pair and method. Matching
+uses cached `uint8` descriptors and Hamming distance. Descriptor storage is
+the ORB descriptor array's `nbytes`.
+
 ## 14. Hardware and software environment
 
 The values below are from
@@ -323,6 +342,19 @@ Run SIFT development only with:
 .\.venv\Scripts\python.exe -m scripts.benchmarking.benchmark_sift
 ```
 
+The ORB development evaluator writes `matching_results.csv`, `summary.csv`,
+and `metadata.json` under `results/orb/dev/`. Its benchmark writes per-image
+and per-pair CSVs, summaries, and metadata under
+`results/benchmarking/orb/dev/`. Run ORB development only with:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.matching.evaluate_orb_dataset
+.\.venv\Scripts\python.exe -m scripts.benchmarking.benchmark_orb
+```
+
+ORB outputs are separate from XFeat and SIFT outputs. These commands do not
+evaluate ORB on the held-out test split.
+
 ## 16. Test-set protection
 
 The test set is held out for final evaluation:
@@ -339,8 +371,10 @@ The test set is held out for final evaluation:
    impact before running test evaluation. Do not tune the change using test
    results.
 
-No test feature extraction, matching, homography evaluation, or parameter
-tuning has been performed for this protocol freeze.
+The XFeat test evaluation and benchmark have been completed. SIFT and ORB
+test extraction, matching, homography evaluation, and parameter tuning have
+not been performed; neither method's development results are to be used to
+change the frozen thresholds, matching modes, or RANSAC settings.
 
 ## 17. Verification status and known discrepancies
 
@@ -356,9 +390,11 @@ tuning has been performed for this protocol freeze.
 | Geometry sampling | Confirmed: image corners, center, and a 5x5 grid; horizon indicator is sampled. |
 | Runtime measurement and hardware metadata | Confirmed in the benchmark implementation and recorded metadata. |
 | XFeat test execution support | Split selection and separate outputs are implemented; the XFeat test evaluator and benchmark have been run using the frozen development protocol. |
-| SIFT development baseline | Implemented and evaluated/benchmarked on the development split only; no SIFT test run is included in Phase 3. |
-| ORB Hamming support | Not verified: `match_features()` unconditionally casts descriptor arrays to float32. The ORB docstring claim is not sufficient evidence of working binary matching. |
+| SIFT development baseline | Implemented and evaluated/benchmarked on the development split only; no SIFT test run is included. |
+| ORB development baseline | Implemented with a 500-keypoint cap, `(N, 32)` `uint8` descriptors, NN/MNN Hamming matching, and the shared GT/RANSAC/geometric evaluation settings; test evaluation is not included. |
+| Shared descriptor matching | Focused unit tests cover float32/L2 and uint8/Hamming for NN and MNN, plus unsupported dtypes and incompatible metrics; execution is pending. |
+| ORB development evaluation and benchmark | Implemented with separate output paths and development-only manifest loading; execution and result validation are pending. No ORB test evaluation is included. |
 | Pinned XFeat source/checkpoint revision | Not recorded: the Torch Hub call names the repository and entry point but does not pin a commit or checkpoint hash. Preserve the current cached model for the planned test run and record a revision/hash if it can be obtained without changing the model. |
 
-The SIFT baseline reuses the frozen ground-truth, RANSAC, and matching
-parameters; it does not change those protocol values. ORB remains pending.
+The SIFT and ORB baselines reuse the frozen ground-truth, RANSAC, and
+geometric-evaluation parameters; they do not change those protocol values.
