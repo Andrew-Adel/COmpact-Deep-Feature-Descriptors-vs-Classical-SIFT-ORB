@@ -130,6 +130,36 @@ def evaluate_homography_estimate(
     if height <= 0 or width <= 0:
         raise ValueError("Invalid image dimensions.")
 
+    def project_checked(points, H, label):
+        """Project points and reject undefined homogeneous coordinates."""
+        xy = np.asarray(points, dtype=np.float64).reshape(-1, 2)
+        xy_h = np.column_stack((xy, np.ones(len(xy))))
+
+        projected_h = xy_h @ H.T
+        w = projected_h[:, 2]
+
+        denominator_scale = np.sum(
+            np.abs(xy_h * H[2, :]), axis=1
+        )
+
+        valid = (
+            np.isfinite(projected_h).all(axis=1)
+            & (denominator_scale > 0)
+            & (np.abs(w) > 1e-12 * denominator_scale)
+        )
+
+        if not np.all(valid):
+            raise ValueError(
+                f"{label}: undefined or unstable projection"
+            )
+
+        projected = projected_h[:, :2] / w[:, None]
+
+        if not np.isfinite(projected).all():
+            raise ValueError(f"{label}: non-finite coordinates")
+
+        return projected.reshape(-1, 1, 2)
+
     # ---------------------------------------------------------
     # 1. Evaluate the four image corners
     # ---------------------------------------------------------
@@ -144,12 +174,12 @@ def evaluate_homography_estimate(
         dtype=np.float64
     ).reshape(-1, 1, 2)
 
-    gt_corners = cv2.perspectiveTransform(
-        corners, ground_truth_homography
+    gt_corners = project_checked(
+        corners, ground_truth_homography, "GT corners"
     )
 
-    estimated_corners = cv2.perspectiveTransform(
-        corners, estimated_homography
+    estimated_corners = project_checked(
+        corners, estimated_homography, "Estimated corners"
     )
 
     if not np.all(np.isfinite(gt_corners)):
@@ -176,12 +206,12 @@ def evaluate_homography_estimate(
         dtype=np.float64
     ).reshape(-1, 1, 2)
 
-    gt_center = cv2.perspectiveTransform(
-        center, ground_truth_homography
+    gt_center = project_checked(
+        center, ground_truth_homography, "GT center"
     )
 
-    estimated_center = cv2.perspectiveTransform(
-        center, estimated_homography
+    estimated_center = project_checked(
+        center, estimated_homography, "Estimated center"
     )
 
     if not np.all(np.isfinite(gt_center)):

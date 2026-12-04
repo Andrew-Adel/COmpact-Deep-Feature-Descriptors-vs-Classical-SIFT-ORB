@@ -8,9 +8,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import torch
 
-from scripts.xfeat.feature_extraction_xfeat import XFeatExtractor
 from scripts.matching.feature_matching import match_features
 from scripts.matching.homography_evaluation import (
     evaluate_matches_with_homography,
@@ -844,6 +842,8 @@ def build_run_metadata(split, records, extractor):
         "dev",
         getattr(extractor, "device", "unknown"),
     )
+    import torch
+
     model_device = torch.device(model_device)
     gpu_name = (
         torch.cuda.get_device_name(model_device.index or 0)
@@ -937,6 +937,8 @@ def main(split="dev"):
     # --------------------------------------------------------
     # 2. Initialize XFeat
     # --------------------------------------------------------
+
+    from scripts.xfeat.feature_extraction_xfeat import XFeatExtractor
 
     extractor = XFeatExtractor(top_k=TOP_K)
     run_metadata = build_run_metadata(split, records, extractor)

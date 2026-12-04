@@ -57,15 +57,39 @@ def evaluate_matches_with_homography(
         dtype=np.float32,
     )
 
-    # Transform reference keypoints into target image coordinates.
-    projected_points2 = cv2.perspectiveTransform(
-        points1.reshape(-1, 1, 2),
-        homography,
-    ).reshape(-1, 2)
+    # Project explicitly to detect undefined homogeneous coordinates.
+    H = np.asarray(homography, dtype=np.float64)
 
-    # Calculate Euclidean reprojection errors.
-    errors = np.linalg.norm(
-        projected_points2 - points2,
+    if not np.isfinite(H).all():
+        raise ValueError("Homography contains non-finite values.")
+
+    points1_h = np.column_stack((
+        points1.astype(np.float64),
+        np.ones(num_matches, dtype=np.float64),
+    ))
+
+    projected_h = points1_h @ H.T
+    w = projected_h[:, 2]
+
+    # Scale-invariant denominator validity test.
+    denominator_scale = np.sum(
+        np.abs(points1_h * H[2, :]), axis=1
+    )
+
+    valid = (
+        np.isfinite(projected_h).all(axis=1)
+        & (denominator_scale > 0)
+        & (np.abs(w) > 1e-12 * denominator_scale)
+    )
+
+    errors = np.full(num_matches, np.inf, dtype=np.float64)
+
+    projected_points2 = (
+        projected_h[valid, :2] / w[valid, None]
+    )
+
+    errors[valid] = np.linalg.norm(
+        projected_points2 - points2[valid].astype(np.float64),
         axis=1,
     )
 
