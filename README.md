@@ -1,5 +1,25 @@
 # Compact Deep Feature Descriptors vs. Classical SIFT/ORB
 
+<!-- M3_FINAL_EVALUATION_START -->
+## Final evaluation — Compact Deep Features vs. SIFT & ORB
+
+[![Watch the 200-pair HPatches evaluation](assets/demo.gif)](assets/DIP_M3_Visual_Demo_Reviewed.mp4)
+
+**[Full 3:51 video (MP4)](assets/DIP_M3_Visual_Demo_Reviewed.mp4)** · **[Final Milestone 3 report (PDF)](report/milestone3_report.pdf)** · **[Report source (LaTeX)](report/milestone3_report.tex)** · **[Reproduced Linux test results](results/final_test_ubuntu/)**
+
+We independently executed **XFeat (CUDA, GTX 1660 Ti)**, **SIFT (CPU)**, and **ORB (CPU)** on **200 held-out HPatches image pairs**, with a **500-keypoint cap**, **NN/MNN matching**, **3-pixel GT correctness threshold**, and shared RANSAC evaluation.
+
+| Method | NN pooled precision | MNN pooled precision | MNN mean pair-median grid error | MNN pairs with median error <= 3 px |
+|---|---:|---:|---:|---:|
+| **XFeat** | 19.90% | 41.91% | **26.257 px** | 73.5% |
+| **SIFT** | 22.15% | **52.37%** | 90.683 px | **76.0%** |
+| **ORB** | **25.58%** | 49.01% | 65.299 px | 58.5% |
+
+**Interpretation:** ORB has the highest NN precision, SIFT the highest MNN precision and typical-pair reliability, while XFeat has the lowest *mean* pair-median geometric error. No single algorithm wins every metric. The mean error is sensitive to rare large failures; the PDF also reports robust medians.
+
+**Evidence and limitations:** Each of the 200 pairs appears briefly in the video; highlighted correspondence examples are illustrative re-extractions. Their GT-correctness labels were withheld after a visualization audit. Numerical summaries come from the independent full evaluation CSVs. The older Windows-based performance timings are **not** claimed as timings on this Linux GPU. The original `results/comparison/test/` remains an archival result set; the fresh experiment is in `results/final_test_ubuntu/`.
+<!-- M3_FINAL_EVALUATION_END -->
+
 This repository contains the implementation and experimental results for the
 CSE681 (PG2024) project **Compact Deep Feature Descriptors vs. Classical
 SIFT/ORB**. It compares pretrained XFeat with OpenCV SIFT and ORB on a

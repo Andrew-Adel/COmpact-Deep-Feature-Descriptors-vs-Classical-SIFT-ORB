@@ -1,0 +1,56 @@
+{
+  "timestamp_utc": "2026-12-18T14:56:15.864109+00:00",
+  "dataset_split": "test",
+  "dataset": {
+    "manifest": "data/hpatches/manifest.csv",
+    "sequence_count": 40,
+    "image_count": 240,
+    "pair_count": 200,
+    "illumination_pair_count": 100,
+    "viewpoint_pair_count": 100
+  },
+  "extractor": {
+    "name": "OpenCV SIFT",
+    "maximum_keypoints": 500,
+    "descriptor_dimension": 128,
+    "descriptor_dtype": "float32",
+    "nfeatures": 500,
+    "other_opencv_sift_parameters": "OpenCV defaults",
+    "input_preprocessing": "Read BGR image, convert to uint8 grayscale; no resize or crop",
+    "coordinate_system": "Original image pixel coordinates (x, y)",
+    "execution_device": "cpu"
+  },
+  "matching": {
+    "methods": [
+      "nn",
+      "mnn"
+    ],
+    "descriptor_distance_metric": "L2",
+    "ratio_test": false
+  },
+  "evaluation": {
+    "ground_truth_correctness_threshold_px": 3.0,
+    "ground_truth_correctness_operator": "<",
+    "ransac_method": "cv2.RANSAC",
+    "ransac_reprojection_threshold_px": 3.0,
+    "ransac_max_iterations": 2000,
+    "ransac_confidence": 0.999,
+    "opencv_rng_seed": 42,
+    "geometry_metrics": [
+      "corner reprojection errors",
+      "center reprojection error",
+      "5x5 grid reprojection errors",
+      "grid validity and horizon diagnostics"
+    ]
+  },
+  "environment": {
+    "python_version": "3.10.12",
+    "python_executable": "/home/nathan/COmpact-Deep-Feature-Descriptors-vs-Classical-SIFT-ORB/.venv/bin/python",
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+    "cpu_processor": "x86_64",
+    "cpu_machine": "x86_64",
+    "opencv_version": "4.11.0",
+    "numpy_version": "1.26.4"
+  },
+  "output_directory": "results/sift/test"
+}

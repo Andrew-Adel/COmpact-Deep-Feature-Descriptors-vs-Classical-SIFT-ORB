@@ -3,3 +3,17 @@
 /.venv/
 __pycache__/
 *.py[cod]
+
+
+# M3 final-report build and local experiment artifacts
+__pycache__/
+*.pyc
+.venv/
+*.aux
+*.blg
+*.log
+*.out
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+.DS_Store

@@ -1,0 +1,186 @@
+{
+  "description": "Independent Ubuntu re-evaluation; actual user-observed runs",
+  "date": "2026-12-18",
+  "git_head_before_staging": "868664917231c4015bad24705ff7b7314bb3b49f",
+  "methods": [
+    "xfeat",
+    "sift",
+    "orb"
+  ],
+  "results_source": "/home/nathan/DIP_M3_Regression/results",
+  "metadata": {
+    "xfeat": {
+      "timestamp_utc": "2026-12-18T15:51:54.361497+00:00",
+      "split": "test",
+      "dataset": {
+        "manifest": "data/hpatches/manifest.csv",
+        "sequence_count": 40,
+        "image_count": 240,
+        "pair_count": 200,
+        "category_pair_counts": {
+          "illumination": 100,
+          "viewpoint": 100
+        }
+      },
+      "model": {
+        "torch_hub_repository": "verlab/accelerated_features",
+        "torch_hub_entry_point": "XFeat",
+        "pretrained": true,
+        "top_k": 500,
+        "execution_device": "cuda",
+        "gpu_name": "NVIDIA GeForce GTX 1660 Ti"
+      },
+      "evaluation": {
+        "matching_methods": [
+          "nn",
+          "mnn"
+        ],
+        "descriptor_metric": "L2",
+        "ground_truth_reprojection_threshold_px": 3.0,
+        "ransac_method": "cv2.RANSAC",
+        "ransac_reprojection_threshold_px": 3.0,
+        "ransac_max_iterations": 2000,
+        "ransac_confidence": 0.999,
+        "opencv_rng_seed": 42
+      },
+      "environment": {
+        "python_version": "3.10.12",
+        "python_executable": "/home/nathan/DIP_XFeat_Env/bin/python",
+        "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+        "machine": "x86_64",
+        "processor": "x86_64",
+        "pytorch_version": "2.5.1+cu118",
+        "opencv_version": "4.11.0",
+        "numpy_version": "1.26.4",
+        "cuda_available": true,
+        "cuda_version": "11.8"
+      }
+    },
+    "sift": {
+      "timestamp_utc": "2026-12-18T14:56:15.864109+00:00",
+      "dataset_split": "test",
+      "dataset": {
+        "manifest": "data/hpatches/manifest.csv",
+        "sequence_count": 40,
+        "image_count": 240,
+        "pair_count": 200,
+        "illumination_pair_count": 100,
+        "viewpoint_pair_count": 100
+      },
+      "extractor": {
+        "name": "OpenCV SIFT",
+        "maximum_keypoints": 500,
+        "descriptor_dimension": 128,
+        "descriptor_dtype": "float32",
+        "nfeatures": 500,
+        "other_opencv_sift_parameters": "OpenCV defaults",
+        "input_preprocessing": "Read BGR image, convert to uint8 grayscale; no resize or crop",
+        "coordinate_system": "Original image pixel coordinates (x, y)",
+        "execution_device": "cpu"
+      },
+      "matching": {
+        "methods": [
+          "nn",
+          "mnn"
+        ],
+        "descriptor_distance_metric": "L2",
+        "ratio_test": false
+      },
+      "evaluation": {
+        "ground_truth_correctness_threshold_px": 3.0,
+        "ground_truth_correctness_operator": "<",
+        "ransac_method": "cv2.RANSAC",
+        "ransac_reprojection_threshold_px": 3.0,
+        "ransac_max_iterations": 2000,
+        "ransac_confidence": 0.999,
+        "opencv_rng_seed": 42,
+        "geometry_metrics": [
+          "corner reprojection errors",
+          "center reprojection error",
+          "5x5 grid reprojection errors",
+          "grid validity and horizon diagnostics"
+        ]
+      },
+      "environment": {
+        "python_version": "3.10.12",
+        "python_executable": "/home/nathan/COmpact-Deep-Feature-Descriptors-vs-Classical-SIFT-ORB/.venv/bin/python",
+        "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+        "cpu_processor": "x86_64",
+        "cpu_machine": "x86_64",
+        "opencv_version": "4.11.0",
+        "numpy_version": "1.26.4"
+      },
+      "output_directory": "results/sift/test"
+    },
+    "orb": {
+      "timestamp_utc": "2026-12-18T15:05:43.943548+00:00",
+      "dataset_split": "test",
+      "dataset": {
+        "manifest": "data/hpatches/manifest.csv",
+        "sequence_count": 40,
+        "image_count": 240,
+        "pair_count": 200,
+        "illumination_pair_count": 100,
+        "viewpoint_pair_count": 100
+      },
+      "extractor": {
+        "name": "OpenCV ORB",
+        "maximum_keypoints": 500,
+        "descriptor_bytes": 32,
+        "descriptor_bits": 256,
+        "descriptor_dtype": "uint8",
+        "nfeatures": 500,
+        "scale_factor": 1.2,
+        "levels": 8,
+        "edge_threshold": 31,
+        "first_level": 0,
+        "wta_k": 2,
+        "score_type": "HARRIS_SCORE",
+        "patch_size": 31,
+        "fast_threshold": 20,
+        "input_preprocessing": "Read BGR image, convert to uint8 grayscale; no resize or crop",
+        "coordinate_system": "Original image pixel coordinates (x, y)",
+        "execution_device": "cpu"
+      },
+      "matching": {
+        "methods": [
+          "nn",
+          "mnn"
+        ],
+        "descriptor_distance_metric": "Hamming",
+        "ratio_test": false
+      },
+      "evaluation": {
+        "ground_truth_correctness_threshold_px": 3.0,
+        "ground_truth_correctness_operator": "<",
+        "ransac_method": "cv2.RANSAC",
+        "ransac_reprojection_threshold_px": 3.0,
+        "ransac_max_iterations": 2000,
+        "ransac_confidence": 0.999,
+        "opencv_rng_seed": 42,
+        "geometry_metrics": [
+          "corner reprojection errors",
+          "center reprojection error",
+          "5x5 grid reprojection errors",
+          "grid validity and horizon diagnostics"
+        ]
+      },
+      "environment": {
+        "python_version": "3.10.12",
+        "python_executable": "/home/nathan/COmpact-Deep-Feature-Descriptors-vs-Classical-SIFT-ORB/.venv/bin/python",
+        "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+        "cpu_processor": "x86_64",
+        "cpu_machine": "x86_64",
+        "opencv_version": "4.11.0",
+        "numpy_version": "1.26.4"
+      },
+      "output_directory": "results/orb/test"
+    }
+  },
+  "checksums": {
+    "xfeat": "91dceb26fd012e7b4c72e85e443b9e78037679b3edb3efc01a816d74a1e59ddf",
+    "sift": "07c172fc1da277c4ca4d87dd4af5d8524176080d385da74d6800e1ce59c3a570",
+    "orb": "d26afe3e293ed2e68cf7350d1bae6b2e6f0575addc5ef2dd8e87ae670db651ae"
+  },
+  "xfeat_checkpoint_sha256": "0f5187fd7bedd26c7fe6acc9685444493a165a35ecc087b33c2db3627f3ea10b"
+}

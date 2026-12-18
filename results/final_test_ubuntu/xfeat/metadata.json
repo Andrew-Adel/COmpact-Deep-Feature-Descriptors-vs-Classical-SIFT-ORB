@@ -1,0 +1,47 @@
+{
+  "timestamp_utc": "2026-12-18T15:51:54.361497+00:00",
+  "split": "test",
+  "dataset": {
+    "manifest": "data/hpatches/manifest.csv",
+    "sequence_count": 40,
+    "image_count": 240,
+    "pair_count": 200,
+    "category_pair_counts": {
+      "illumination": 100,
+      "viewpoint": 100
+    }
+  },
+  "model": {
+    "torch_hub_repository": "verlab/accelerated_features",
+    "torch_hub_entry_point": "XFeat",
+    "pretrained": true,
+    "top_k": 500,
+    "execution_device": "cuda",
+    "gpu_name": "NVIDIA GeForce GTX 1660 Ti"
+  },
+  "evaluation": {
+    "matching_methods": [
+      "nn",
+      "mnn"
+    ],
+    "descriptor_metric": "L2",
+    "ground_truth_reprojection_threshold_px": 3.0,
+    "ransac_method": "cv2.RANSAC",
+    "ransac_reprojection_threshold_px": 3.0,
+    "ransac_max_iterations": 2000,
+    "ransac_confidence": 0.999,
+    "opencv_rng_seed": 42
+  },
+  "environment": {
+    "python_version": "3.10.12",
+    "python_executable": "/home/nathan/DIP_XFeat_Env/bin/python",
+    "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+    "machine": "x86_64",
+    "processor": "x86_64",
+    "pytorch_version": "2.5.1+cu118",
+    "opencv_version": "4.11.0",
+    "numpy_version": "1.26.4",
+    "cuda_available": true,
+    "cuda_version": "11.8"
+  }
+}
